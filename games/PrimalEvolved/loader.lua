@@ -1,5 +1,7 @@
--- KoYoX Primal Scout v1.0 (100% Safe Read-Only ESP & Visual Assistant for PRIMAL: EVOLVED CLOVER)
+-- KoYoX Primal Scout v2.0 (100% Safe Read-Only Tactical ESP & Taming Suite for PRIMAL: EVOLVED CLOVER)
 -- ZERO Remotes Fired | ZERO Character/Movement Edits | ZERO Workspace Mutations (Pure CoreGui/gethui 2D Projection)
+-- Features: Dino/HP/Torpor ESP, Ore ESP, Live Radar List + Pin Target Compass/Tracer, Taming Monitor,
+--           Rare Dino & PvP Ambush Alert, Raid Container Scout, Zero-Flicker Fullbright & Clear Water/Fog
 -- Hotkeys: [End] = Silent Full Hide (0 pixels on screen) | [RightShift] = Toggle Menu
 
 local Players            = game:GetService("Players")
@@ -30,31 +32,39 @@ local State = {
     MasterOn       = true,
     MenuOpen       = true,
     StealthHidden  = false,
+    ActiveTab      = "Controls",   -- "Controls" | "Radar"
 
-    -- Creature ESP
+    -- Creature & PvP ESP
     ShowWild       = true,
     ShowTamed      = true,
     ShowHP         = true,
     ShowTorpor     = true,
-    MinLevel       = 0,        -- 0, 50, 100, 120, 140
-    SpeciesFilter  = "",       -- substring match (e.g. "rex", "wyvern", "sarco")
-
-    -- World & Loot ESP
     ShowPlayers    = true,
     ShowSleepers   = true,
+    ShowBosses     = true,
+    PvPAlert       = true,
+    RareAlert      = true,
+    TamingMonitor  = true,
+    MinLevel       = 0,            -- 0, 50, 100, 120, 140
+    SpeciesFilter  = "",
+
+    -- World, Ores & Raid ESP
+    ShowOres       = true,
+    OreFilter      = "RareOres",   -- "RareOres" | "Metal" | "Crystal" | "OilObsidian" | "WithFlint" | "RareFlora"
     ShowDrops      = true,
     ShowNests      = true,
     ShowEggs       = true,
     ShowDams       = true,
-    ShowBosses     = true,
-    ShowOres       = true,     -- Metal, Crystal, Obsidian, Oil, Pearls, Rare Flora
-    OreFilter      = "RareOres", -- "RareOres" | "Metal" | "Crystal" | "OilObsidian" | "WithFlint" | "RareFlora"
-    ShowContainers = false,    -- off by default to keep screen clean
+    ShowContainers = false,
 
-    -- Distance & Visuals (Safe client-side)
-    MaxDist        = 1600,     -- studs
+    -- Radar List Filters
+    RadarCategory  = "All",        -- "All" | "HighDinos" | "WildDinos" | "Ores" | "Loot" | "Players"
+    RadarSort      = "Closest",    -- "Closest" | "HighLevel"
+
+    -- Distance & Safe Visuals
+    MaxDist        = 1600,
     Fullbright     = false,
-    NoFog          = false,
+    NoFogWater     = false,
 }
 
 local function saveCfg()
@@ -65,20 +75,25 @@ local function saveCfg()
             ShowTamed = State.ShowTamed,
             ShowHP = State.ShowHP,
             ShowTorpor = State.ShowTorpor,
-            MinLevel = State.MinLevel,
             ShowPlayers = State.ShowPlayers,
             ShowSleepers = State.ShowSleepers,
+            ShowBosses = State.ShowBosses,
+            PvPAlert = State.PvPAlert,
+            RareAlert = State.RareAlert,
+            TamingMonitor = State.TamingMonitor,
+            MinLevel = State.MinLevel,
+            ShowOres = State.ShowOres,
+            OreFilter = State.OreFilter,
             ShowDrops = State.ShowDrops,
             ShowNests = State.ShowNests,
             ShowEggs = State.ShowEggs,
             ShowDams = State.ShowDams,
-            ShowBosses = State.ShowBosses,
-            ShowOres = State.ShowOres,
-            OreFilter = State.OreFilter,
             ShowContainers = State.ShowContainers,
+            RadarCategory = State.RadarCategory,
+            RadarSort = State.RadarSort,
             MaxDist = State.MaxDist,
             Fullbright = State.Fullbright,
-            NoFog = State.NoFog,
+            NoFogWater = State.NoFogWater,
         }))
     end)
 end
@@ -98,25 +113,29 @@ if readfile and isfile and isfile(CFG_FILE) then
 end
 
 -- ==========================================
--- Safe Lighting Backup (Restored 100% on OFF / Stealth / Unload)
+-- Zero-Flicker Safe Lighting & Clear Water Backup (100% Restored on OFF/Stealth)
 -- ==========================================
+local Terrain = workspace:FindFirstChildOfClass("Terrain")
 local OrigLight = {
-    Brightness = Lighting.Brightness,
-    ClockTime  = Lighting.ClockTime,
-    Exposure   = Lighting.ExposureCompensation,
-    FogEnd     = Lighting.FogEnd,
-    FogStart   = Lighting.FogStart,
-    Ambient    = Lighting.Ambient,
+    Brightness     = Lighting.Brightness,
+    Exposure       = Lighting.ExposureCompensation,
+    FogEnd         = Lighting.FogEnd,
+    FogStart       = Lighting.FogStart,
+    Ambient        = Lighting.Ambient,
     OutdoorAmbient = Lighting.OutdoorAmbient,
     GlobalShadows  = Lighting.GlobalShadows,
+    WaterTrans     = Terrain and Terrain.WaterTransparency or nil,
 }
 local OrigAtmo = {}
+local OrigBlurs = {}
 local OrigGrade = nil
 for _, ch in ipairs(Lighting:GetChildren()) do
     if ch:IsA("Atmosphere") then
         OrigAtmo[ch] = { Density = ch.Density, Haze = ch.Haze, Glare = ch.Glare }
     elseif ch:IsA("ColorCorrectionEffect") and ch.Name == "BW_Grade" then
         OrigGrade = { inst = ch, Brightness = ch.Brightness }
+    elseif ch:IsA("BlurEffect") or ch:IsA("DepthOfFieldEffect") then
+        OrigBlurs[ch] = ch.Enabled
     end
 end
 
@@ -129,11 +148,11 @@ local function enforceSafeVisualsFrame()
     inLightGuard = true
     local active = State.Alive and State.MasterOn and (not State.StealthHidden)
     local fbNow = active and State.Fullbright
-    local fogNow = active and State.NoFog
+    local fogNow = active and State.NoFogWater
 
     if fbNow then
         wasFbActive = true
-        -- Never fight ClockTime (PRIMAL rewrites ClockTime every tick -> causes sky flicker!)
+        -- Never fight ClockTime (PRIMAL rewrites ClockTime every tick -> sky flicker!)
         if Lighting.Brightness ~= 2.4 then Lighting.Brightness = 2.4 end
         if Lighting.ExposureCompensation ~= 0.55 then Lighting.ExposureCompensation = 0.55 end
         local amb = Color3.fromRGB(195, 200, 210)
@@ -159,6 +178,9 @@ local function enforceSafeVisualsFrame()
         wasFogActive = true
         if Lighting.FogStart ~= 1e5 then Lighting.FogStart = 1e5 end
         if Lighting.FogEnd ~= 1e6 then Lighting.FogEnd = 1e6 end
+        if Terrain and Terrain.WaterTransparency ~= 1 then
+            pcall(function() Terrain.WaterTransparency = 1 end)
+        end
         for _, ch in ipairs(Lighting:GetChildren()) do
             if ch:IsA("Atmosphere") then
                 if not OrigAtmo[ch] then
@@ -167,16 +189,25 @@ local function enforceSafeVisualsFrame()
                 if ch.Density ~= 0 then ch.Density = 0 end
                 if ch.Haze ~= 0 then ch.Haze = 0 end
                 if ch.Glare ~= 0 then ch.Glare = 0 end
+            elseif ch:IsA("BlurEffect") or ch:IsA("DepthOfFieldEffect") then
+                if OrigBlurs[ch] == nil then OrigBlurs[ch] = ch.Enabled end
+                if ch.Enabled then ch.Enabled = false end
             end
         end
     elseif wasFogActive then
         wasFogActive = false
         Lighting.FogStart = OrigLight.FogStart
         Lighting.FogEnd = OrigLight.FogEnd
+        if Terrain and OrigLight.WaterTrans ~= nil then
+            pcall(function() Terrain.WaterTransparency = OrigLight.WaterTrans end)
+        end
         for atmo, orig in pairs(OrigAtmo) do
             if atmo and atmo.Parent then
                 pcall(function() atmo.Density = orig.Density; atmo.Haze = orig.Haze; atmo.Glare = orig.Glare end)
             end
+        end
+        for bl, en in pairs(OrigBlurs) do
+            if bl and bl.Parent then pcall(function() bl.Enabled = en end) end
         end
     end
     inLightGuard = false
@@ -187,7 +218,7 @@ local function applySafeVisuals()
 end
 
 -- ==========================================
--- Safe Read-Only World Scanner (Zero Workspace Edits!)
+-- Read-Only CreatureHealth & World Scanner
 -- ==========================================
 local CreatureHealthMod = nil
 do
@@ -211,38 +242,49 @@ local function getCreatureHP(model)
     end
     local hpA = tonumber(model:GetAttribute("Health"))
     local mhpA = tonumber(model:GetAttribute("MaxHealth"))
-    if hpA and mhpA and mhpA > 0 then
-        return hpA, mhpA
-    end
+    if hpA and mhpA and mhpA > 0 then return hpA, mhpA end
     local hum = model:FindFirstChildOfClass("Humanoid")
-    if hum and hum.MaxHealth > 0 then
-        return hum.Health, hum.MaxHealth
-    end
+    if hum and hum.MaxHealth > 0 then return hum.Health, hum.MaxHealth end
     return nil, nil
 end
 
 local function hpColorForPct(pct)
-    if pct > 0.55 then
-        return Color3.fromRGB(74, 222, 128)
-    elseif pct > 0.25 then
-        return Color3.fromRGB(250, 204, 21)
-    else
-        return Color3.fromRGB(248, 113, 113)
-    end
+    if pct > 0.55 then return Color3.fromRGB(74, 222, 128)
+    elseif pct > 0.25 then return Color3.fromRGB(250, 204, 21)
+    else return Color3.fromRGB(248, 113, 113) end
 end
-
-local TrackedItems = {} -- refreshed every 0.45s: { posFn, label, sub, color, priority, hpPct, torporPct }
-local LiveSummary = { wild = 0, highLv = 0, tamed = 0, drops = 0, nests = 0, dams = 0, ores = 0, boss = "None" }
-
--- Lightweight cached ore/rare node list (refreshed every 1.5s to stay 0 FPS impact)
-local CachedOreNodes = {}
-local lastOreScan = 0
 
 local function formatSpecies(raw)
     local s = tostring(raw or "Creature")
     s = s:gsub("_", " ")
     return (s:gsub("(%a)([%w']*)", function(a, b) return a:upper() .. b:lower() end))
 end
+
+local function getPartOrPivotPos(inst)
+    if not inst or not inst.Parent then return nil end
+    if inst:IsA("BasePart") then return inst.Position end
+    if inst:IsA("Model") then
+        local pp = inst.PrimaryPart
+        if pp and pp.Parent then return pp.Position end
+        local ok, cf = pcall(inst.GetPivot, inst)
+        if ok and cf then return cf.Position end
+    end
+    return nil
+end
+
+local TrackedItems = {}
+local AllRadarItems = {} -- Unfiltered rich entries for Live Radar List
+local TamingTargets = {} -- Active knocked-out / taming creatures
+local NearestThreat = nil -- Closest enemy player within 150m
+local SeenRareIds = {}   -- CreatureId -> true so we only ping once
+local PendingRarePing = nil -- { key, title, color, target }
+local PinnedTarget = nil    -- { key, inst, staticPos, yOffset, title, color }
+
+local LiveSummary = { wild = 0, highLv = 0, tamed = 0, drops = 0, nests = 0, dams = 0, ores = 0, boss = "None" }
+
+-- Lightweight cached ore/rare node list (refreshed every 1.5s)
+local CachedOreNodes = {}
+local lastOreScan = 0
 
 local function classifyResourceNode(inst)
     local nt = tostring(inst:GetAttribute("NodeType") or inst.Name or "")
@@ -301,39 +343,31 @@ local function orePassesFilter(cat)
     local f = State.OreFilter
     if f == "RareOres" then
         return cat == "Metal" or cat == "Crystal" or cat == "OilObsidian" or cat == "RareOres"
-    elseif f == "Metal" then
-        return cat == "Metal"
-    elseif f == "Crystal" then
-        return cat == "Crystal"
-    elseif f == "OilObsidian" then
-        return cat == "OilObsidian"
+    elseif f == "Metal" then return cat == "Metal"
+    elseif f == "Crystal" then return cat == "Crystal"
+    elseif f == "OilObsidian" then return cat == "OilObsidian"
     elseif f == "WithFlint" then
         return cat == "Metal" or cat == "Crystal" or cat == "OilObsidian" or cat == "RareOres" or cat == "Flint"
-    elseif f == "RareFlora" then
-        return cat == "RareFlora"
+    elseif f == "RareFlora" then return cat == "RareFlora"
     end
     return true
 end
 
-local function getPartOrPivotPos(inst)
-    if not inst or not inst.Parent then return nil end
-    if inst:IsA("BasePart") then return inst.Position end
-    if inst:IsA("Model") then
-        local pp = inst.PrimaryPart
-        if pp and pp.Parent then return pp.Position end
-        local ok, cf = pcall(inst.GetPivot, inst)
-        if ok and cf then return cf.Position end
-    end
-    return nil
-end
-
 local function refreshWorldCache()
     local list = {}
+    local radarList = {}
+    local tamingList = {}
+    local threatBest = nil
     local wildN, highN, tamedN, dropN, nestN, damN, oreN = 0, 0, 0, 0, 0, 0, 0
     local bossText = "None"
     local filterLower = (State.SpeciesFilter or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
 
-    -- Refresh ore node cache every 1.5s
+    local cam = workspace.CurrentCamera
+    local myPos = cam and cam.CFrame.Position or Vector3.new(0, 0, 0)
+    local lpCh = LocalPlayer.Character
+    local lpRoot = lpCh and (lpCh:FindFirstChild("HumanoidRootPart") or lpCh.PrimaryPart)
+    if lpRoot then myPos = lpRoot.Position end
+
     local nowT = os.clock()
     if (nowT - lastOreScan) >= 1.5 then
         lastOreScan = nowT
@@ -342,12 +376,14 @@ local function refreshWorldCache()
 
     -- 1. Creatures (workspace.BadWaveCreatures)
     local crFolder = workspace:FindFirstChild("BadWaveCreatures")
-    if crFolder and (State.ShowWild or State.ShowTamed) then
+    if crFolder then
         for _, m in ipairs(crFolder:GetChildren()) do
             if m:IsA("Model") then
                 local stAttr = tostring(m:GetAttribute("State") or "")
                 local carcass = m:GetAttribute("Carcass")
                 if stAttr ~= "Dead" and carcass == nil then
+                    local cid = m:GetAttribute("CreatureId")
+                    local key = "cr_" .. tostring(cid or m:GetDebugId())
                     local owner = tostring(m:GetAttribute("Owner") or "w")
                     local isWild = (owner == "w" or owner == "" or owner == "wild")
                     local lv = tonumber(m:GetAttribute("Level")) or 0
@@ -357,6 +393,8 @@ local function refreshWorldCache()
                     local female = m:GetAttribute("Female") == true
                     local torp = tonumber(m:GetAttribute("Torpor")) or 0
                     local maxTorp = tonumber(m:GetAttribute("MaxTorpor")) or 0
+                    local tameProg = tonumber(m:GetAttribute("TameProgress")) or 0
+                    local tameEff = tonumber(m:GetAttribute("TameEffectiveness")) or 0
                     local isAlpha = m:GetAttribute("Alpha") == true or spRaw:lower():find("alpha", 1, true) ~= nil
                     local hp, maxHp = getCreatureHP(m)
 
@@ -367,6 +405,91 @@ local function refreshWorldCache()
                         tamedN = tamedN + 1
                     end
 
+                    local col
+                    local prio = 2
+                    if isAlpha then col = Color3.fromRGB(244, 63, 94); prio = 5
+                    elseif not isWild then col = Color3.fromRGB(52, 211, 153); prio = 3
+                    elseif lv >= 130 then col = Color3.fromRGB(251, 191, 36); prio = 5
+                    elseif lv >= 100 then col = Color3.fromRGB(192, 132, 252); prio = 4
+                    else col = Color3.fromRGB(251, 146, 60); prio = 2 end
+
+                    local sexTag = female and "F" or "M"
+                    local displayName = (not isWild and tameName ~= "") and (tameName .. " (" .. spNice .. ")") or spNice
+                    local tag = isWild and ("Lv." .. tostring(lv) .. " " .. sexTag) or ("TAMED Lv." .. tostring(lv))
+                    local titleStr = displayName .. " [" .. tag .. "]"
+
+                    local hpPct = (State.ShowHP and hp and maxHp and maxHp > 0) and math.clamp(hp / maxHp, 0, 1) or nil
+                    local hasMaxTorp = (State.ShowTorpor and maxTorp > 0)
+                    local torpPct = (hasMaxTorp and torp > 0) and math.clamp(torp / maxTorp, 0, 1) or nil
+                    local isKO = (stAttr:lower():find("knock", 1, true) ~= nil)
+                        or (stAttr:lower():find("uncon", 1, true) ~= nil)
+                        or (maxTorp > 0 and torp >= maxTorp * 0.98)
+
+                    local subParts = {}
+                    if hpPct then table.insert(subParts, string.format("HP %d/%d", math.floor(hp), math.floor(maxHp))) end
+                    if hasMaxTorp then
+                        if isKO then
+                            table.insert(subParts, string.format("KO! %d/%d", math.floor(torp), math.floor(maxTorp)))
+                        else
+                            table.insert(subParts, string.format("Torp %d/%d", math.floor(torp), math.floor(maxTorp)))
+                        end
+                    end
+                    local subStr = table.concat(subParts, "  |  ")
+
+                    -- Track actively taming / knocked-out wild dinos for Taming Monitor
+                    if isWild and (tameProg > 0 or isKO or (maxTorp > 0 and torp >= maxTorp * 0.70)) then
+                        local pos = getPartOrPivotPos(m)
+                        local dist = pos and (pos - myPos).Magnitude or 0
+                        table.insert(tamingList, {
+                            key = key,
+                            inst = m,
+                            title = titleStr,
+                            tamePct = math.clamp(tameProg > 1 and (tameProg / 100) or tameProg, 0, 1),
+                            effPct = math.clamp(tameEff > 1 and tameEff or (tameEff * 100), 0, 100),
+                            torp = torp,
+                            maxTorp = maxTorp,
+                            torpPct = (maxTorp > 0) and math.clamp(torp / maxTorp, 0, 1) or 0,
+                            dist = dist,
+                            isKO = isKO,
+                        })
+                    end
+
+                    -- Rare Dino Alert (Lv 130+ Wild or Alpha — once per CreatureId)
+                    if State.RareAlert and isWild and (lv >= 130 or isAlpha) and cid and not SeenRareIds[cid] then
+                        SeenRareIds[cid] = true
+                        local pos = getPartOrPivotPos(m)
+                        local dist = pos and (pos - myPos).Magnitude or 0
+                        if dist <= State.MaxDist then
+                            PendingRarePing = {
+                                key = key,
+                                inst = m,
+                                yOffset = 3.5,
+                                title = titleStr,
+                                color = col,
+                                dist = dist,
+                            }
+                        end
+                    end
+
+                    local entryObj = {
+                        key = key,
+                        inst = m,
+                        yOffset = 3.5,
+                        title = titleStr,
+                        sub = subStr,
+                        color = col,
+                        priority = prio,
+                        level = lv,
+                        hpPct = hpPct,
+                        torporPct = torpPct,
+                        radarCat = isWild and (lv >= 100 and "HighDinos" or "WildDinos") or "WildDinos",
+                        isWild = isWild,
+                    }
+
+                    -- Add to Radar List
+                    table.insert(radarList, entryObj)
+
+                    -- Add to ESP if passes user filters
                     local passType = (isWild and State.ShowWild) or ((not isWild) and State.ShowTamed)
                     local passLv = (not isWild) or (lv >= State.MinLevel)
                     local passFilter = (filterLower == "")
@@ -375,121 +498,93 @@ local function refreshWorldCache()
                         or (tameName ~= "" and tameName:lower():find(filterLower, 1, true) ~= nil)
 
                     if passType and passLv and passFilter then
-                        local col
-                        local prio = 2
-                        if isAlpha then
-                            col = Color3.fromRGB(244, 63, 94)
-                            prio = 5
-                        elseif not isWild then
-                            col = Color3.fromRGB(52, 211, 153)
-                            prio = 3
-                        elseif lv >= 130 then
-                            col = Color3.fromRGB(251, 191, 36) -- Gold high level!
-                            prio = 5
-                        elseif lv >= 100 then
-                            col = Color3.fromRGB(192, 132, 252) -- Violet strong level
-                            prio = 4
-                        else
-                            col = Color3.fromRGB(251, 146, 60) -- Warm orange wild
-                            prio = 2
-                        end
-
-                        local sexTag = female and "F" or "M"
-                        local displayName = (not isWild and tameName ~= "") and (tameName .. " (" .. spNice .. ")") or spNice
-                        local tag = isWild and ("Lv." .. tostring(lv) .. " " .. sexTag) or ("TAMED Lv." .. tostring(lv))
-
-                        local hpPct = (State.ShowHP and hp and maxHp and maxHp > 0) and math.clamp(hp / maxHp, 0, 1) or nil
-                        local hasMaxTorp = (State.ShowTorpor and maxTorp > 0)
-                        local torpPct = (hasMaxTorp and torp > 0) and math.clamp(torp / maxTorp, 0, 1) or nil
-                        local isKO = (stAttr:lower():find("knock", 1, true) ~= nil) or (stAttr:lower():find("uncon", 1, true) ~= nil) or (maxTorp > 0 and torp >= maxTorp)
-
-                        local subParts = {}
-                        if hpPct then
-                            table.insert(subParts, string.format("HP %d/%d", math.floor(hp), math.floor(maxHp)))
-                        end
-                        if hasMaxTorp then
-                            if isKO then
-                                table.insert(subParts, string.format("KO! %d/%d", math.floor(torp), math.floor(maxTorp)))
-                            else
-                                table.insert(subParts, string.format("Torp %d/%d", math.floor(torp), math.floor(maxTorp)))
-                            end
-                        end
-
-                        table.insert(list, {
-                            inst = m,
-                            yOffset = 3.5,
-                            title = displayName .. " [" .. tag .. "]",
-                            sub = table.concat(subParts, "  |  "),
-                            color = col,
-                            priority = prio,
-                            hpPct = hpPct,
-                            torporPct = torpPct,
-                        })
+                        table.insert(list, entryObj)
                     end
                 end
             end
         end
     end
 
-    -- 2. Other Players (Survivors)
-    if State.ShowPlayers then
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if plr ~= LocalPlayer and plr.Character then
-                local ch = plr.Character
-                local hrp = ch:FindFirstChild("HumanoidRootPart") or ch.PrimaryPart
-                if hrp then
-                    local pLv = tonumber(plr:GetAttribute("Level")) or 0
-                    local survName = tostring(plr:GetAttribute("SurvivorName") or plr.DisplayName)
-                    local hp = tonumber(plr:GetAttribute("Health")) or 0
-                    local mhp = tonumber(plr:GetAttribute("MaxHealth")) or 100
-                    local pHpPct = (State.ShowHP and mhp > 0) and math.clamp(hp / mhp, 0, 1) or nil
-                    table.insert(list, {
-                        inst = hrp,
-                        yOffset = 3.2,
-                        title = survName .. " [PLR Lv." .. tostring(pLv) .. "]",
-                        sub = (hp > 0 and mhp > 0) and string.format("HP %d/%d", math.floor(hp), math.floor(mhp)) or "",
-                        color = Color3.fromRGB(248, 113, 113),
-                        priority = 6,
-                        hpPct = pHpPct,
-                    })
+    -- 2. Other Players (Survivors + PvP Ambush Proximity Check)
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and plr.Character then
+            local ch = plr.Character
+            local hrp = ch:FindFirstChild("HumanoidRootPart") or ch.PrimaryPart
+            if hrp then
+                local pLv = tonumber(plr:GetAttribute("Level")) or 0
+                local survName = tostring(plr:GetAttribute("SurvivorName") or plr.DisplayName)
+                local hp = tonumber(plr:GetAttribute("Health")) or 0
+                local mhp = tonumber(plr:GetAttribute("MaxHealth")) or 100
+                local pHpPct = (State.ShowHP and mhp > 0) and math.clamp(hp / mhp, 0, 1) or nil
+                local dist = (hrp.Position - myPos).Magnitude
+
+                if State.PvPAlert and dist <= 150 then
+                    if not threatBest or dist < threatBest.dist then
+                        threatBest = { name = survName, level = pLv, dist = dist }
+                    end
                 end
+
+                local pObj = {
+                    key = "plr_" .. tostring(plr.UserId),
+                    inst = hrp,
+                    yOffset = 3.2,
+                    title = survName .. " [PLR Lv." .. tostring(pLv) .. "]",
+                    sub = (hp > 0 and mhp > 0) and string.format("HP %d/%d", math.floor(hp), math.floor(mhp)) or "",
+                    color = Color3.fromRGB(248, 113, 113),
+                    priority = 6,
+                    level = pLv,
+                    hpPct = pHpPct,
+                    radarCat = "Players",
+                }
+                table.insert(radarList, pObj)
+                if State.ShowPlayers then table.insert(list, pObj) end
             end
         end
     end
 
-    -- 3. Sleepers (workspace.BadWaveSleepers)
+    -- 3. Sleepers
     if State.ShowSleepers then
         local sl = workspace:FindFirstChild("BadWaveSleepers")
         if sl then
             for _, m in ipairs(sl:GetChildren()) do
-                table.insert(list, {
+                local sObj = {
+                    key = "sl_" .. m.Name,
                     inst = m,
                     yOffset = 2.0,
                     title = "SLEEPER: " .. m.Name,
-                    sub = "",
+                    sub = "Offline",
                     color = Color3.fromRGB(251, 113, 133),
                     priority = 4,
-                })
+                    level = 0,
+                    radarCat = "Players",
+                }
+                table.insert(list, sObj)
+                table.insert(radarList, sObj)
             end
         end
     end
 
-    -- 4. Supply Drops (workspace.SupplyDrops)
+    -- 4. Supply Drops
     local sd = workspace:FindFirstChild("SupplyDrops")
     if sd then
+        local di = 0
         for _, d in ipairs(sd:GetDescendants()) do
             if d:IsA("BasePart") and (d.Name == "BeamCore" or d.Name:lower():find("drop", 1, true)) then
+                di = di + 1
                 dropN = dropN + 1
-                if State.ShowDrops then
-                    table.insert(list, {
-                        inst = d,
-                        yOffset = 4.0,
-                        title = "SUPPLY DROP",
-                        sub = "",
-                        color = Color3.fromRGB(56, 189, 248),
-                        priority = 6,
-                    })
-                end
+                local dObj = {
+                    key = "drop_" .. tostring(di),
+                    inst = d,
+                    yOffset = 4.0,
+                    title = "SUPPLY DROP #" .. tostring(di),
+                    sub = "Beacon",
+                    color = Color3.fromRGB(56, 189, 248),
+                    priority = 6,
+                    level = 0,
+                    radarCat = "Loot",
+                }
+                table.insert(radarList, dObj)
+                if State.ShowDrops then table.insert(list, dObj) end
             end
         end
     end
@@ -499,32 +594,40 @@ local function refreshWorldCache()
     if wn then
         for _, m in ipairs(wn:GetChildren()) do
             nestN = nestN + 1
-            if State.ShowNests then
-                local nid = m:GetAttribute("NestId")
-                table.insert(list, {
-                    inst = m,
-                    yOffset = 3.0,
-                    title = "WYVERN NEST" .. (nid and (" #" .. tostring(nid)) or ""),
-                    sub = "",
-                    color = Color3.fromRGB(232, 121, 249),
-                    priority = 5,
-                })
-            end
+            local nid = m:GetAttribute("NestId")
+            local nObj = {
+                key = "nest_" .. tostring(nid or nestN),
+                inst = m,
+                yOffset = 3.0,
+                title = "WYVERN NEST" .. (nid and (" #" .. tostring(nid)) or ""),
+                sub = "Nest",
+                color = Color3.fromRGB(232, 121, 249),
+                priority = 5,
+                level = 0,
+                radarCat = "Loot",
+            }
+            table.insert(radarList, nObj)
+            if State.ShowNests then table.insert(list, nObj) end
         end
     end
 
     local eg = workspace:FindFirstChild("BadWaveEggs")
-    if eg and State.ShowEggs then
-        for _, m in ipairs(eg:GetChildren()) do
-            local lv = m:GetAttribute("Level")
-            table.insert(list, {
+    if eg then
+        for idx, m in ipairs(eg:GetChildren()) do
+            local lv = tonumber(m:GetAttribute("Level")) or 0
+            local eObj = {
+                key = "egg_" .. tostring(idx),
                 inst = m,
                 yOffset = 2.0,
-                title = "EGG: " .. formatSpecies(m:GetAttribute("Species") or m.Name) .. (lv and (" Lv." .. tostring(lv)) or ""),
-                sub = "",
+                title = "EGG: " .. formatSpecies(m:GetAttribute("Species") or m.Name) .. (lv > 0 and (" Lv." .. tostring(lv)) or ""),
+                sub = "Wild Egg",
                 color = Color3.fromRGB(250, 204, 21),
                 priority = 6,
-            })
+                level = lv,
+                radarCat = "Loot",
+            }
+            table.insert(radarList, eObj)
+            if State.ShowEggs then table.insert(list, eObj) end
         end
     end
 
@@ -533,65 +636,76 @@ local function refreshWorldCache()
     if bd then
         for _, m in ipairs(bd:GetChildren()) do
             damN = damN + 1
-            if State.ShowDams then
-                local did = m:GetAttribute("DamId")
-                table.insert(list, {
-                    inst = m,
-                    yOffset = 2.5,
-                    title = "BEAVER DAM" .. (did and (" " .. tostring(did)) or ""),
-                    sub = "Loot Cache",
-                    color = Color3.fromRGB(45, 212, 191),
-                    priority = 4,
-                })
+            local did = m:GetAttribute("DamId")
+            local dmObj = {
+                key = "dam_" .. tostring(did or damN),
+                inst = m,
+                yOffset = 2.5,
+                title = "BEAVER DAM" .. (did and (" " .. tostring(did)) or ""),
+                sub = "Loot Cache",
+                color = Color3.fromRGB(45, 212, 191),
+                priority = 4,
+                level = 0,
+                radarCat = "Loot",
+            }
+            table.insert(radarList, dmObj)
+            if State.ShowDams then table.insert(list, dmObj) end
+        end
+    end
+
+    -- 7. Raid Containers (Optional)
+    local ct = workspace:FindFirstChild("BadWaveContainers")
+    if ct then
+        for idx, m in ipairs(ct:GetChildren()) do
+            local by = tostring(m:GetAttribute("PlacedBy") or "")
+            local chp = tonumber(m:GetAttribute("Health"))
+            local cObj = {
+                key = "ct_" .. tostring(m:GetAttribute("ContainerId") or idx),
+                inst = m,
+                yOffset = 2.0,
+                title = m.Name,
+                sub = ((by ~= "") and ("By " .. by) or "Container") .. (chp and ("  |  HP " .. tostring(math.floor(chp))) or ""),
+                color = Color3.fromRGB(203, 213, 225),
+                priority = 2,
+                level = 0,
+                radarCat = "Players",
+            }
+            if State.ShowContainers then
+                table.insert(list, cObj)
+                table.insert(radarList, cObj)
             end
         end
     end
 
-    -- 7. Containers (Optional)
-    if State.ShowContainers then
-        local ct = workspace:FindFirstChild("BadWaveContainers")
-        if ct then
-            for _, m in ipairs(ct:GetChildren()) do
-                local by = tostring(m:GetAttribute("PlacedBy") or "")
-                table.insert(list, {
-                    inst = m,
-                    yOffset = 2.0,
-                    title = m.Name,
-                    sub = (by ~= "") and ("By " .. by) or "",
-                    color = Color3.fromRGB(148, 163, 184),
-                    priority = 1,
-                })
-            end
-        end
-    end
-
-    -- 7b. Ores & Rare Resources (from lightweight CachedOreNodes)
-    for _, node in ipairs(CachedOreNodes) do
+    -- 8. Ores & Rare Resources
+    for idx, node in ipairs(CachedOreNodes) do
         local inst = node.inst
-        if inst and inst.Parent then
-            local aliveAttr = inst:GetAttribute("Alive")
-            if aliveAttr ~= false then
-                if node.cat == "Metal" or node.cat == "Crystal" or node.cat == "OilObsidian" or node.cat == "RareOres" then
-                    oreN = oreN + 1
-                end
-                if State.ShowOres and orePassesFilter(node.cat) then
-                    local hp = tonumber(inst:GetAttribute("Health"))
-                    local mhp = tonumber(inst:GetAttribute("MaxHealth"))
-                    local subTxt = (hp and mhp and mhp > 0) and string.format("%d/%d", math.floor(hp), math.floor(mhp)) or "Ore"
-                    table.insert(list, {
-                        inst = inst,
-                        yOffset = 2.6,
-                        title = node.title,
-                        sub = subTxt,
-                        color = node.color,
-                        priority = node.priority,
-                    })
-                end
+        if inst and inst.Parent and inst:GetAttribute("Alive") ~= false then
+            if node.cat == "Metal" or node.cat == "Crystal" or node.cat == "OilObsidian" or node.cat == "RareOres" then
+                oreN = oreN + 1
+            end
+            if orePassesFilter(node.cat) then
+                local hp = tonumber(inst:GetAttribute("Health"))
+                local mhp = tonumber(inst:GetAttribute("MaxHealth"))
+                local subTxt = (hp and mhp and mhp > 0) and string.format("%d/%d", math.floor(hp), math.floor(mhp)) or "Resource"
+                local oObj = {
+                    key = "ore_" .. tostring(idx) .. "_" .. node.title,
+                    inst = inst,
+                    yOffset = 2.6,
+                    title = node.title,
+                    sub = subTxt,
+                    color = node.color,
+                    priority = node.priority,
+                    level = 0,
+                    radarCat = "Ores",
+                }
+                table.insert(radarList, oObj)
+                if State.ShowOres then table.insert(list, oObj) end
             end
         end
     end
 
-    -- 8. Live Bosses (SandWormState & LavaGolemState)
+    -- 9. Live Bosses (SandWormState & LavaGolemState)
     local bw = ReplicatedStorage:FindFirstChild("BadWave")
     if bw then
         local lg = bw:FindFirstChild("LavaGolemState")
@@ -609,17 +723,20 @@ local function refreshWorldCache()
                 local x, y, z = sv:match("([%-%d%.]+),([%-%d%.]+),([%-%d%.]+)")
                 if x and y and z then
                     wormCount = wormCount + 1
-                    if State.ShowBosses then
-                        local stPart = sv:match("^[^;]+;([^;]+)") or "Active"
-                        table.insert(list, {
-                            staticPos = Vector3.new(tonumber(x), tonumber(y), tonumber(z)),
-                            yOffset = 8.0,
-                            title = "SAND WORM (" .. tostring(k) .. ")",
-                            sub = stPart,
-                            color = Color3.fromRGB(244, 63, 94),
-                            priority = 7,
-                        })
-                    end
+                    local stPart = sv:match("^[^;]+;([^;]+)") or "Active"
+                    local bObj = {
+                        key = "worm_" .. tostring(k),
+                        staticPos = Vector3.new(tonumber(x), tonumber(y), tonumber(z)),
+                        yOffset = 8.0,
+                        title = "SAND WORM (" .. tostring(k) .. ")",
+                        sub = stPart,
+                        color = Color3.fromRGB(244, 63, 94),
+                        priority = 7,
+                        level = 200,
+                        radarCat = "HighDinos",
+                    }
+                    table.insert(radarList, bObj)
+                    if State.ShowBosses then table.insert(list, bObj) end
                 end
             end
             if wormCount > 0 then
@@ -629,6 +746,9 @@ local function refreshWorldCache()
     end
 
     TrackedItems = list
+    AllRadarItems = radarList
+    TamingTargets = tamingList
+    NearestThreat = threatBest
     LiveSummary.wild = wildN
     LiveSummary.highLv = highN
     LiveSummary.tamed = tamedN
@@ -664,7 +784,9 @@ sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 sg.DisplayOrder = 100040
 sg.Parent = guiParent
 
--- Overlay Container (2D Screen-Space Markers Pool — Zero Workspace Mutations!)
+-- ==========================================
+-- 2D Screen-Space Markers Pool (Zero Workspace Mutations!)
+-- ==========================================
 local espLayer = Instance.new("Folder", sg)
 espLayer.Name = "ESPLayer"
 
@@ -673,7 +795,7 @@ local MarkerPool = {}
 for i = 1, MAX_MARKERS do
     local holder = Instance.new("Frame", espLayer)
     holder.AnchorPoint = Vector2.new(0.5, 1)
-    holder.Size = UDim2.fromOffset(200, 48)
+    holder.Size = UDim2.fromOffset(210, 48)
     holder.BackgroundTransparency = 1
     holder.Visible = false
 
@@ -708,7 +830,7 @@ for i = 1, MAX_MARKERS do
     local sub = Instance.new("TextLabel", holder)
     sub.AnchorPoint = Vector2.new(0.5, 0)
     sub.Position = UDim2.new(0.5, 0, 0, 21)
-    sub.Size = UDim2.fromOffset(180, 13)
+    sub.Size = UDim2.fromOffset(210, 13)
     sub.BackgroundTransparency = 1
     sub.Font = Enum.Font.GothamSemibold
     sub.TextSize = 10
@@ -719,7 +841,7 @@ for i = 1, MAX_MARKERS do
     local hpBg = Instance.new("Frame", holder)
     hpBg.AnchorPoint = Vector2.new(0.5, 0)
     hpBg.Position = UDim2.new(0.5, 0, 0, 35)
-    hpBg.Size = UDim2.fromOffset(88, 4)
+    hpBg.Size = UDim2.fromOffset(90, 4)
     hpBg.BackgroundColor3 = Color3.fromRGB(18, 20, 34)
     hpBg.BorderSizePixel = 0
     hpBg.Visible = false
@@ -734,7 +856,7 @@ for i = 1, MAX_MARKERS do
     local barBg = Instance.new("Frame", holder)
     barBg.AnchorPoint = Vector2.new(0.5, 0)
     barBg.Position = UDim2.new(0.5, 0, 0, 41)
-    barBg.Size = UDim2.fromOffset(88, 4)
+    barBg.Size = UDim2.fromOffset(90, 4)
     barBg.BackgroundColor3 = Color3.fromRGB(18, 20, 34)
     barBg.BorderSizePixel = 0
     barBg.Visible = false
@@ -747,25 +869,202 @@ for i = 1, MAX_MARKERS do
     Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
     MarkerPool[i] = {
-        holder = holder,
-        stroke = pStroke,
-        lbl = lbl,
-        sub = sub,
-        hpBg = hpBg,
-        hpFill = hpFill,
-        barBg = barBg,
-        barFill = barFill,
+        holder = holder, stroke = pStroke, lbl = lbl, sub = sub,
+        hpBg = hpBg, hpFill = hpFill, barBg = barBg, barFill = barFill,
     }
 end
 
-local function hideAllMarkers()
-    for i = 1, MAX_MARKERS do
-        MarkerPool[i].holder.Visible = false
+-- ==========================================
+-- Pinned Target HUD: Tracer Line + Compass Arrow + Top-Center Pill
+-- ==========================================
+local pinTracer = Instance.new("Frame", espLayer)
+pinTracer.AnchorPoint = Vector2.new(0.5, 0.5)
+pinTracer.BackgroundColor3 = Color3.fromRGB(251, 191, 36)
+pinTracer.BackgroundTransparency = 0.25
+pinTracer.BorderSizePixel = 0
+pinTracer.Visible = false
+pinTracer.ZIndex = 60
+
+local pinArrowWrap = Instance.new("Frame", espLayer)
+pinArrowWrap.AnchorPoint = Vector2.new(0.5, 0.5)
+pinArrowWrap.Size = UDim2.fromOffset(26, 26)
+pinArrowWrap.BackgroundTransparency = 1
+pinArrowWrap.Visible = false
+pinArrowWrap.ZIndex = 62
+
+local paL = Instance.new("Frame", pinArrowWrap)
+paL.AnchorPoint = Vector2.new(0.5, 0.5); paL.Position = UDim2.new(0.5, -4, 0.5, 0); paL.Size = UDim2.fromOffset(12, 3); paL.Rotation = -55
+paL.BackgroundColor3 = Color3.fromRGB(251, 191, 36); paL.BorderSizePixel = 0; Instance.new("UICorner", paL).CornerRadius = UDim.new(1, 0)
+local paR = Instance.new("Frame", pinArrowWrap)
+paR.AnchorPoint = Vector2.new(0.5, 0.5); paR.Position = UDim2.new(0.5, 4, 0.5, 0); paR.Size = UDim2.fromOffset(12, 3); paR.Rotation = 55
+paR.BackgroundColor3 = Color3.fromRGB(251, 191, 36); paR.BorderSizePixel = 0; Instance.new("UICorner", paR).CornerRadius = UDim.new(1, 0)
+
+local pinPill = Instance.new("Frame", sg)
+pinPill.AnchorPoint = Vector2.new(0.5, 0)
+pinPill.Position = UDim2.new(0.5, 0, 0, 14)
+pinPill.Size = UDim2.fromOffset(330, 32)
+pinPill.BackgroundColor3 = Color3.fromRGB(14, 16, 28)
+pinPill.BackgroundTransparency = 0.08
+pinPill.BorderSizePixel = 0
+pinPill.Visible = false
+pinPill.ZIndex = 70
+Instance.new("UICorner", pinPill).CornerRadius = UDim.new(1, 0)
+local ppStroke = Instance.new("UIStroke", pinPill)
+ppStroke.Color = Color3.fromRGB(251, 191, 36); ppStroke.Transparency = 0.2
+
+local pinDot = Instance.new("Frame", pinPill)
+pinDot.AnchorPoint = Vector2.new(0, 0.5); pinDot.Position = UDim2.new(0, 12, 0.5, 0); pinDot.Size = UDim2.fromOffset(8, 8)
+pinDot.BackgroundColor3 = Color3.fromRGB(251, 191, 36); pinDot.BorderSizePixel = 0; Instance.new("UICorner", pinDot).CornerRadius = UDim.new(1, 0)
+
+local pinTxt = Instance.new("TextLabel", pinPill)
+pinTxt.Position = UDim2.fromOffset(26, 0); pinTxt.Size = UDim2.new(1, -86, 1, 0)
+pinTxt.BackgroundTransparency = 1; pinTxt.Font = Enum.Font.GothamBold; pinTxt.TextSize = 11
+pinTxt.TextColor3 = Color3.fromRGB(253, 224, 71); pinTxt.TextXAlignment = Enum.TextXAlignment.Left; pinTxt.TextTruncate = Enum.TextTruncate.AtEnd
+
+local pinClearBtn = Instance.new("TextButton", pinPill)
+pinClearBtn.AnchorPoint = Vector2.new(1, 0.5); pinClearBtn.Position = UDim2.new(1, -6, 0.5, 0); pinClearBtn.Size = UDim2.fromOffset(50, 22)
+pinClearBtn.BackgroundColor3 = Color3.fromRGB(48, 32, 42); pinClearBtn.Font = Enum.Font.GothamBold; pinClearBtn.TextSize = 10
+pinClearBtn.TextColor3 = Color3.fromRGB(248, 180, 180); pinClearBtn.Text = "Clear"; pinClearBtn.AutoButtonColor = false; pinClearBtn.BorderSizePixel = 0
+Instance.new("UICorner", pinClearBtn).CornerRadius = UDim.new(1, 0)
+pinClearBtn.MouseButton1Click:Connect(function()
+    PinnedTarget = nil
+    pinPill.Visible = false
+    pinTracer.Visible = false
+    pinArrowWrap.Visible = false
+end)
+
+-- ==========================================
+-- PvP Ambush Alert Pill + Rare Dino Ping Pill (Top-Center Stack)
+-- ==========================================
+local pvpBanner = Instance.new("Frame", sg)
+pvpBanner.AnchorPoint = Vector2.new(0.5, 0)
+pvpBanner.Position = UDim2.new(0.5, 0, 0, 52)
+pvpBanner.Size = UDim2.fromOffset(320, 30)
+pvpBanner.BackgroundColor3 = Color3.fromRGB(64, 16, 24)
+pvpBanner.BackgroundTransparency = 0.08
+pvpBanner.BorderSizePixel = 0
+pvpBanner.Visible = false
+pvpBanner.ZIndex = 70
+Instance.new("UICorner", pvpBanner).CornerRadius = UDim.new(1, 0)
+local pvpStroke = Instance.new("UIStroke", pvpBanner)
+pvpStroke.Color = Color3.fromRGB(244, 63, 94); pvpStroke.Thickness = 1.4
+
+local pvpLbl = Instance.new("TextLabel", pvpBanner)
+pvpLbl.Size = UDim2.new(1, -16, 1, 0); pvpLbl.Position = UDim2.fromOffset(8, 0)
+pvpLbl.BackgroundTransparency = 1; pvpLbl.Font = Enum.Font.GothamBlack; pvpLbl.TextSize = 11
+pvpLbl.TextColor3 = Color3.fromRGB(254, 202, 202); pvpLbl.Text = ""
+
+local rareBanner = Instance.new("Frame", sg)
+rareBanner.AnchorPoint = Vector2.new(0.5, 0)
+rareBanner.Position = UDim2.new(0.5, 0, 0, 88)
+rareBanner.Size = UDim2.fromOffset(350, 32)
+rareBanner.BackgroundColor3 = Color3.fromRGB(24, 20, 12)
+rareBanner.BackgroundTransparency = 0.06
+rareBanner.BorderSizePixel = 0
+rareBanner.Visible = false
+rareBanner.ZIndex = 70
+Instance.new("UICorner", rareBanner).CornerRadius = UDim.new(1, 0)
+local rbStroke = Instance.new("UIStroke", rareBanner)
+rbStroke.Color = Color3.fromRGB(251, 191, 36); rbStroke.Thickness = 1.3
+
+local rareLbl = Instance.new("TextLabel", rareBanner)
+rareLbl.Position = UDim2.fromOffset(12, 0); rareLbl.Size = UDim2.new(1, -74, 1, 0)
+rareLbl.BackgroundTransparency = 1; rareLbl.Font = Enum.Font.GothamBold; rareLbl.TextSize = 11
+rareLbl.TextColor3 = Color3.fromRGB(253, 224, 71); rareLbl.TextXAlignment = Enum.TextXAlignment.Left; rareLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+local rarePinBtn = Instance.new("TextButton", rareBanner)
+rarePinBtn.AnchorPoint = Vector2.new(1, 0.5); rarePinBtn.Position = UDim2.new(1, -6, 0.5, 0); rarePinBtn.Size = UDim2.fromOffset(52, 22)
+rarePinBtn.BackgroundColor3 = Color3.fromRGB(217, 119, 6); rarePinBtn.Font = Enum.Font.GothamBold; rarePinBtn.TextSize = 10
+rarePinBtn.TextColor3 = Color3.new(1, 1, 1); rarePinBtn.Text = "PIN"; rarePinBtn.AutoButtonColor = false; rarePinBtn.BorderSizePixel = 0
+Instance.new("UICorner", rarePinBtn).CornerRadius = UDim.new(1, 0)
+
+local activeRareObj = nil
+local rareExpireAt = 0
+rarePinBtn.MouseButton1Click:Connect(function()
+    if activeRareObj then
+        PinnedTarget = activeRareObj
+        rareBanner.Visible = false
+        rareExpireAt = 0
     end
+end)
+
+-- ==========================================
+-- Taming Monitor HUD Card (Top-Right — Auto-Shows when Taming / Knocked Out!)
+-- ==========================================
+local tameCard = Instance.new("Frame", sg)
+tameCard.AnchorPoint = Vector2.new(1, 0)
+tameCard.Position = UDim2.new(1, -20, 0, 62)
+tameCard.Size = UDim2.fromOffset(252, 0)
+tameCard.AutomaticSize = Enum.AutomaticSize.Y
+tameCard.BackgroundColor3 = Color3.fromRGB(12, 15, 26)
+tameCard.BackgroundTransparency = 0.08
+tameCard.BorderSizePixel = 0
+tameCard.Visible = false
+tameCard.ZIndex = 65
+Instance.new("UICorner", tameCard).CornerRadius = UDim.new(0, 11)
+local tcStroke = Instance.new("UIStroke", tameCard)
+tcStroke.Color = Color3.fromRGB(168, 85, 247); tcStroke.Transparency = 0.35
+local tcPad = Instance.new("UIPadding", tameCard)
+tcPad.PaddingTop = UDim.new(0, 8); tcPad.PaddingBottom = UDim.new(0, 8); tcPad.PaddingLeft = UDim.new(0, 10); tcPad.PaddingRight = UDim.new(0, 10)
+local tcLay = Instance.new("UIListLayout", tameCard)
+tcLay.SortOrder = Enum.SortOrder.LayoutOrder; tcLay.Padding = UDim.new(0, 6)
+
+local tcHdr = Instance.new("TextLabel", tameCard)
+tcHdr.LayoutOrder = 0; tcHdr.Size = UDim2.new(1, 0, 0, 14); tcHdr.BackgroundTransparency = 1
+tcHdr.Font = Enum.Font.GothamBlack; tcHdr.TextSize = 10; tcHdr.TextColor3 = Color3.fromRGB(196, 181, 253)
+tcHdr.TextXAlignment = Enum.TextXAlignment.Left; tcHdr.Text = "TAMING MONITOR"
+
+local TameRows = {}
+for i = 1, 3 do
+    local tr = Instance.new("Frame", tameCard)
+    tr.LayoutOrder = i; tr.Size = UDim2.new(1, 0, 0, 44); tr.BackgroundColor3 = Color3.fromRGB(20, 24, 40)
+    tr.BorderSizePixel = 0; tr.Visible = false
+    Instance.new("UICorner", tr).CornerRadius = UDim.new(0, 7)
+
+    local tName = Instance.new("TextLabel", tr)
+    tName.Position = UDim2.fromOffset(8, 4); tName.Size = UDim2.new(1, -54, 0, 14); tName.BackgroundTransparency = 1
+    tName.Font = Enum.Font.GothamBold; tName.TextSize = 10; tName.TextColor3 = Color3.fromRGB(248, 250, 252)
+    tName.TextXAlignment = Enum.TextXAlignment.Left; tName.TextTruncate = Enum.TextTruncate.AtEnd
+
+    local tDist = Instance.new("TextLabel", tr)
+    tDist.AnchorPoint = Vector2.new(1, 0); tDist.Position = UDim2.new(1, -8, 0, 4); tDist.Size = UDim2.fromOffset(44, 14)
+    tDist.BackgroundTransparency = 1; tDist.Font = Enum.Font.GothamSemibold; tDist.TextSize = 10
+    tDist.TextColor3 = Color3.fromRGB(148, 163, 184); tDist.TextXAlignment = Enum.TextXAlignment.Right
+
+    local tInfo = Instance.new("TextLabel", tr)
+    tInfo.Position = UDim2.fromOffset(8, 18); tInfo.Size = UDim2.new(1, -16, 0, 12); tInfo.BackgroundTransparency = 1
+    tInfo.Font = Enum.Font.Gotham; tInfo.TextSize = 9; tInfo.TextColor3 = Color3.fromRGB(168, 180, 206)
+    tInfo.TextXAlignment = Enum.TextXAlignment.Left
+
+    local tmBg = Instance.new("Frame", tr)
+    tmBg.Position = UDim2.fromOffset(8, 32); tmBg.Size = UDim2.new(0.5, -10, 0, 5); tmBg.BackgroundColor3 = Color3.fromRGB(12, 14, 24); tmBg.BorderSizePixel = 0
+    Instance.new("UICorner", tmBg).CornerRadius = UDim.new(1, 0)
+    local tmFill = Instance.new("Frame", tmBg)
+    tmFill.Size = UDim2.new(0, 0, 1, 0); tmFill.BackgroundColor3 = Color3.fromRGB(52, 211, 153); tmFill.BorderSizePixel = 0
+    Instance.new("UICorner", tmFill).CornerRadius = UDim.new(1, 0)
+
+    local tpBg = Instance.new("Frame", tr)
+    tpBg.Position = UDim2.new(0.5, 2, 0, 32); tpBg.Size = UDim2.new(0.5, -10, 0, 5); tpBg.BackgroundColor3 = Color3.fromRGB(12, 14, 24); tpBg.BorderSizePixel = 0
+    Instance.new("UICorner", tpBg).CornerRadius = UDim.new(1, 0)
+    local tpFill = Instance.new("Frame", tpBg)
+    tpFill.Size = UDim2.new(0, 0, 1, 0); tpFill.BackgroundColor3 = Color3.fromRGB(168, 85, 247); tpFill.BorderSizePixel = 0
+    Instance.new("UICorner", tpFill).CornerRadius = UDim.new(1, 0)
+
+    TameRows[i] = { frame = tr, name = tName, dist = tDist, info = tInfo, tmFill = tmFill, tpFill = tpFill }
+end
+
+local function hideAllOverlays()
+    for i = 1, MAX_MARKERS do MarkerPool[i].holder.Visible = false end
+    pinTracer.Visible = false
+    pinArrowWrap.Visible = false
+    pinPill.Visible = false
+    pvpBanner.Visible = false
+    rareBanner.Visible = false
+    tameCard.Visible = false
 end
 
 -- ==========================================
--- Sleek Animated Obsidian Glass Control Menu (Pure-Vector, Zero Tofu)
+-- Main Control Window (2 Animated Tabs: Controls | Live Radar)
 -- ==========================================
 local Conns = {}
 local closing = false
@@ -792,7 +1091,7 @@ local function bindSpring(btn, scObj, hS, pS)
     return sc
 end
 
--- Instant zero-flicker Lighting guard (snaps back before frame draws, never touches ClockTime)
+-- Instant zero-flicker Lighting guard (never touches ClockTime)
 Conns.lightChanged = Lighting.Changed:Connect(function(prop)
     if inLightGuard or not State.Alive then return end
     if prop == "Brightness" or prop == "Ambient" or prop == "OutdoorAmbient"
@@ -808,7 +1107,7 @@ local function shutdown(instant)
     State.Alive = false
     pcall(function() RunService:UnbindFromRenderStep("KoYoX_PrimalSafeVisuals") end)
     applySafeVisuals()
-    hideAllMarkers()
+    hideAllOverlays()
     local function clean()
         for _, c in pairs(Conns) do pcall(function() c:Disconnect() end) end
         table.clear(Conns)
@@ -822,7 +1121,7 @@ local function shutdown(instant)
 end
 if env then env.__KOYOX_PRIMAL_SHUTDOWN = shutdown end
 
-local WIN_W, WIN_H = 446, 540
+local WIN_W, WIN_H = 468, 578
 root = Instance.new("Frame", sg)
 root.Name = "PrimalScoutWindow"
 root.Size = UDim2.fromOffset(WIN_W, WIN_H)
@@ -843,18 +1142,13 @@ TweenService:Create(root, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.Easin
 }):Play()
 
 local rStroke = Instance.new("UIStroke", root)
-rStroke.Color = Color3.fromRGB(52, 211, 153)
-rStroke.Transparency = 0.35
-rStroke.Thickness = 1.2
+rStroke.Color = Color3.fromRGB(52, 211, 153); rStroke.Transparency = 0.35; rStroke.Thickness = 1.2
 TweenService:Create(rStroke, TweenInfo.new(0.7, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-    Color = Color3.fromRGB(148, 163, 184),
-    Transparency = 0.78,
+    Color = Color3.fromRGB(148, 163, 184), Transparency = 0.78,
 }):Play()
 
 local topStripe = Instance.new("Frame", root)
-topStripe.Size = UDim2.new(1, 0, 0, 3)
-topStripe.BorderSizePixel = 0
-topStripe.BackgroundColor3 = Color3.new(1, 1, 1)
+topStripe.Size = UDim2.new(1, 0, 0, 3); topStripe.BorderSizePixel = 0; topStripe.BackgroundColor3 = Color3.new(1, 1, 1)
 local stripeGrad = Instance.new("UIGradient", topStripe)
 stripeGrad.Color = ColorSequence.new({
     ColorSequenceKeypoint.new(0.0, Color3.fromRGB(52, 211, 153)),
@@ -862,12 +1156,10 @@ stripeGrad.Color = ColorSequence.new({
     ColorSequenceKeypoint.new(1.0, Color3.fromRGB(168, 85, 247)),
 })
 
--- Header (Draggable)
+-- Header Bar (Draggable)
 local header = Instance.new("Frame", root)
-header.Position = UDim2.fromOffset(0, 3)
-header.Size = UDim2.new(1, 0, 0, 44)
-header.BackgroundColor3 = Color3.fromRGB(16, 19, 31)
-header.BorderSizePixel = 0
+header.Position = UDim2.fromOffset(0, 3); header.Size = UDim2.new(1, 0, 0, 44)
+header.BackgroundColor3 = Color3.fromRGB(16, 19, 31); header.BorderSizePixel = 0
 
 local brandX = 12
 do
@@ -878,11 +1170,8 @@ do
                 local okU, u = pcall(assetFn, lp)
                 if okU and type(u) == "string" and u ~= "" then
                     local img = Instance.new("ImageLabel", header)
-                    img.Position = UDim2.fromOffset(10, 8)
-                    img.Size = UDim2.fromOffset(48, 28)
-                    img.BackgroundTransparency = 1
-                    img.Image = u
-                    img.ScaleType = Enum.ScaleType.Fit
+                    img.Position = UDim2.fromOffset(10, 8); img.Size = UDim2.fromOffset(48, 28)
+                    img.BackgroundTransparency = 1; img.Image = u; img.ScaleType = Enum.ScaleType.Fit
                     brandX = 64
                     break
                 end
@@ -892,64 +1181,35 @@ do
 end
 
 local titleLbl = Instance.new("TextLabel", header)
-titleLbl.Position = UDim2.fromOffset(brandX, 6)
-titleLbl.Size = UDim2.fromOffset(175, 18)
-titleLbl.BackgroundTransparency = 1
-titleLbl.Font = Enum.Font.GothamBlack
-titleLbl.TextSize = 13
-titleLbl.TextColor3 = Color3.fromRGB(244, 246, 255)
-titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-titleLbl.Text = "PRIMAL SCOUT"
+titleLbl.Position = UDim2.fromOffset(brandX, 6); titleLbl.Size = UDim2.fromOffset(180, 18); titleLbl.BackgroundTransparency = 1
+titleLbl.Font = Enum.Font.GothamBlack; titleLbl.TextSize = 13; titleLbl.TextColor3 = Color3.fromRGB(244, 246, 255)
+titleLbl.TextXAlignment = Enum.TextXAlignment.Left; titleLbl.Text = "PRIMAL SCOUT v2.0"
 
 local safeBadge = Instance.new("TextLabel", header)
-safeBadge.Position = UDim2.fromOffset(brandX, 24)
-safeBadge.Size = UDim2.fromOffset(185, 14)
-safeBadge.BackgroundTransparency = 1
-safeBadge.Font = Enum.Font.GothamSemibold
-safeBadge.TextSize = 9
-safeBadge.TextColor3 = Color3.fromRGB(52, 211, 153)
-safeBadge.TextXAlignment = Enum.TextXAlignment.Left
-safeBadge.Text = "100% READ-ONLY  |  ZERO REMOTES"
+safeBadge.Position = UDim2.fromOffset(brandX, 24); safeBadge.Size = UDim2.fromOffset(195, 14); safeBadge.BackgroundTransparency = 1
+safeBadge.Font = Enum.Font.GothamSemibold; safeBadge.TextSize = 9; safeBadge.TextColor3 = Color3.fromRGB(52, 211, 153)
+safeBadge.TextXAlignment = Enum.TextXAlignment.Left; safeBadge.Text = "100% READ-ONLY  |  ZERO REMOTES"
 
--- Master ON/OFF Pill
 local masterBtn = Instance.new("TextButton", header)
-masterBtn.AnchorPoint = Vector2.new(1, 0.5)
-masterBtn.Position = UDim2.new(1, -66, 0.5, 0)
-masterBtn.Size = UDim2.fromOffset(66, 24)
-masterBtn.BackgroundColor3 = Color3.fromRGB(22, 163, 74)
-masterBtn.Font = Enum.Font.GothamBold
-masterBtn.TextSize = 10
-masterBtn.TextColor3 = Color3.new(1, 1, 1)
-masterBtn.Text = "ESP: ON"
-masterBtn.AutoButtonColor = false
-masterBtn.BorderSizePixel = 0
+masterBtn.AnchorPoint = Vector2.new(1, 0.5); masterBtn.Position = UDim2.new(1, -66, 0.5, 0); masterBtn.Size = UDim2.fromOffset(66, 24)
+masterBtn.BackgroundColor3 = Color3.fromRGB(22, 163, 74); masterBtn.Font = Enum.Font.GothamBold; masterBtn.TextSize = 10
+masterBtn.TextColor3 = Color3.new(1, 1, 1); masterBtn.Text = "ESP: ON"; masterBtn.AutoButtonColor = false; masterBtn.BorderSizePixel = 0
 Instance.new("UICorner", masterBtn).CornerRadius = UDim.new(1, 0)
 bindSpring(masterBtn, nil, 1.06, 0.92)
-
-local function syncMasterBtn()
+masterBtn.MouseButton1Click:Connect(function()
+    State.MasterOn = not State.MasterOn
     masterBtn.Text = State.MasterOn and "ESP: ON" or "ESP: OFF"
     TweenService:Create(masterBtn, TweenInfo.new(0.18), {
         BackgroundColor3 = State.MasterOn and Color3.fromRGB(22, 163, 74) or Color3.fromRGB(71, 85, 105),
     }):Play()
-    if not State.MasterOn then hideAllMarkers() end
+    if not State.MasterOn then hideAllOverlays() end
     applySafeVisuals()
-end
-masterBtn.MouseButton1Click:Connect(function()
-    State.MasterOn = not State.MasterOn
-    syncMasterBtn()
 end)
 
 local minBtn = Instance.new("TextButton", header)
-minBtn.AnchorPoint = Vector2.new(1, 0.5)
-minBtn.Position = UDim2.new(1, -36, 0.5, 0)
-minBtn.Size = UDim2.fromOffset(22, 22)
-minBtn.BackgroundColor3 = Color3.fromRGB(32, 37, 54)
-minBtn.Font = Enum.Font.GothamBold
-minBtn.TextSize = 14
-minBtn.TextColor3 = Color3.fromRGB(203, 213, 225)
-minBtn.Text = "-"
-minBtn.AutoButtonColor = false
-minBtn.BorderSizePixel = 0
+minBtn.AnchorPoint = Vector2.new(1, 0.5); minBtn.Position = UDim2.new(1, -36, 0.5, 0); minBtn.Size = UDim2.fromOffset(22, 22)
+minBtn.BackgroundColor3 = Color3.fromRGB(32, 37, 54); minBtn.Font = Enum.Font.GothamBold; minBtn.TextSize = 14
+minBtn.TextColor3 = Color3.fromRGB(203, 213, 225); minBtn.Text = "-"; minBtn.AutoButtonColor = false; minBtn.BorderSizePixel = 0
 Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 6)
 bindSpring(minBtn, nil, 1.08, 0.90)
 minBtn.MouseButton1Click:Connect(function()
@@ -959,19 +1219,12 @@ minBtn.MouseButton1Click:Connect(function()
 end)
 
 local closeBtn = Instance.new("TextButton", header)
-closeBtn.AnchorPoint = Vector2.new(1, 0.5)
-closeBtn.Position = UDim2.new(1, -10, 0.5, 0)
-closeBtn.Size = UDim2.fromOffset(22, 22)
-closeBtn.BackgroundColor3 = Color3.fromRGB(44, 32, 42)
-closeBtn.Font = Enum.Font.GothamBold
-closeBtn.TextSize = 11
-closeBtn.TextColor3 = Color3.fromRGB(248, 180, 180)
-closeBtn.Text = "X"
-closeBtn.AutoButtonColor = false
-closeBtn.BorderSizePixel = 0
+closeBtn.AnchorPoint = Vector2.new(1, 0.5); closeBtn.Position = UDim2.new(1, -10, 0.5, 0); closeBtn.Size = UDim2.fromOffset(22, 22)
+closeBtn.BackgroundColor3 = Color3.fromRGB(44, 32, 42); closeBtn.Font = Enum.Font.GothamBold; closeBtn.TextSize = 11
+closeBtn.TextColor3 = Color3.fromRGB(248, 180, 180); closeBtn.Text = "X"; closeBtn.AutoButtonColor = false; closeBtn.BorderSizePixel = 0
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 bindSpring(closeBtn, nil, 1.08, 0.90)
-closeBtn.MouseEnter:Connect(function() TweenService:Create(closeBtn, TweenInfo.new(0.14), { BackgroundColor3 = Color3.fromRGB(220, 38, 38), TextColor3 = Color3.new(1, 1, 1) }):Play() end)
+closeBtn.MouseEnter:Connect(function() TweenService:Create(closeBtn, TweenInfo.new(0.14), { BackgroundColor3 = Color3.fromRGB(220, 38, 38), TextColor3 = Color.new(1, 1, 1) }):Play() end)
 closeBtn.MouseLeave:Connect(function() TweenService:Create(closeBtn, TweenInfo.new(0.14), { BackgroundColor3 = Color3.fromRGB(44, 32, 42), TextColor3 = Color3.fromRGB(248, 180, 180) }):Play() end)
 closeBtn.MouseButton1Click:Connect(function() shutdown(false) end)
 
@@ -979,9 +1232,7 @@ closeBtn.MouseButton1Click:Connect(function() shutdown(false) end)
 do
     local drag, dStart, sPos
     header.InputBegan:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-            drag = true; dStart = inp.Position; sPos = root.Position
-        end
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then drag = true; dStart = inp.Position; sPos = root.Position end
     end)
     Conns.dragM = UserInputService.InputChanged:Connect(function(inp)
         if drag and inp.UserInputType == Enum.UserInputType.MouseMovement then
@@ -996,391 +1247,246 @@ end
 
 -- Live Status Banner
 local banner = Instance.new("Frame", root)
-banner.Position = UDim2.fromOffset(12, 54)
-banner.Size = UDim2.new(1, -24, 0, 42)
-banner.BackgroundColor3 = Color3.fromRGB(16, 20, 34)
-banner.BorderSizePixel = 0
+banner.Position = UDim2.fromOffset(12, 54); banner.Size = UDim2.new(1, -24, 0, 40)
+banner.BackgroundColor3 = Color3.fromRGB(16, 20, 34); banner.BorderSizePixel = 0
 Instance.new("UICorner", banner).CornerRadius = UDim.new(0, 9)
 local bnStroke = Instance.new("UIStroke", banner)
-bnStroke.Color = Color3.fromRGB(56, 189, 248)
-bnStroke.Transparency = 0.65
+bnStroke.Color = Color3.fromRGB(56, 189, 248); bnStroke.Transparency = 0.65
 
 local liveTopLbl = Instance.new("TextLabel", banner)
-liveTopLbl.Position = UDim2.fromOffset(12, 5)
-liveTopLbl.Size = UDim2.new(1, -24, 0, 16)
-liveTopLbl.BackgroundTransparency = 1
-liveTopLbl.Font = Enum.Font.GothamBold
-liveTopLbl.TextSize = 11
-liveTopLbl.TextColor3 = Color3.fromRGB(241, 245, 249)
-liveTopLbl.TextXAlignment = Enum.TextXAlignment.Left
-liveTopLbl.Text = "Scanning PRIMAL world..."
+liveTopLbl.Position = UDim2.fromOffset(12, 4); liveTopLbl.Size = UDim2.new(1, -24, 0, 16); liveTopLbl.BackgroundTransparency = 1
+liveTopLbl.Font = Enum.Font.GothamBold; liveTopLbl.TextSize = 11; liveTopLbl.TextColor3 = Color3.fromRGB(241, 245, 249)
+liveTopLbl.TextXAlignment = Enum.TextXAlignment.Left; liveTopLbl.Text = "Scanning PRIMAL world..."
 
 local liveSubLbl = Instance.new("TextLabel", banner)
-liveSubLbl.Position = UDim2.fromOffset(12, 22)
-liveSubLbl.Size = UDim2.new(1, -24, 0, 14)
-liveSubLbl.BackgroundTransparency = 1
-liveSubLbl.Font = Enum.Font.Gotham
-liveSubLbl.TextSize = 10
-liveSubLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
-liveSubLbl.TextXAlignment = Enum.TextXAlignment.Left
-liveSubLbl.Text = "Boss: None  |  Safe Read-Only Mode"
+liveSubLbl.Position = UDim2.fromOffset(12, 21); liveSubLbl.Size = UDim2.new(1, -24, 0, 14); liveSubLbl.BackgroundTransparency = 1
+liveSubLbl.Font = Enum.Font.Gotham; liveSubLbl.TextSize = 10; liveSubLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
+liveSubLbl.TextXAlignment = Enum.TextXAlignment.Left; liveSubLbl.Text = "Ores: 0  |  Nests: 0  |  Boss: None"
 
--- Search Filter + Min Level Dropdown Row
-local filterRow = Instance.new("Frame", root)
-filterRow.Position = UDim2.fromOffset(12, 104)
-filterRow.Size = UDim2.new(1, -24, 0, 32)
-filterRow.BackgroundTransparency = 1
-filterRow.ZIndex = 30
+-- Animated 2-Tab Bar (Controls | Live Radar & Pin)
+local tabBar = Instance.new("Frame", root)
+tabBar.Position = UDim2.fromOffset(12, 100); tabBar.Size = UDim2.new(1, -24, 0, 32)
+tabBar.BackgroundColor3 = Color3.fromRGB(17, 20, 32); tabBar.BorderSizePixel = 0
+Instance.new("UICorner", tabBar).CornerRadius = UDim.new(0, 8)
+local tbIn = Instance.new("Frame", tabBar)
+tbIn.Position = UDim2.fromOffset(3, 3); tbIn.Size = UDim2.new(1, -6, 1, -6); tbIn.BackgroundTransparency = 1
 
-local searchBox = Instance.new("TextBox", filterRow)
-searchBox.Size = UDim2.new(0.56, -4, 1, 0)
-searchBox.BackgroundColor3 = Color3.fromRGB(17, 20, 34)
-searchBox.Font = Enum.Font.GothamMedium
-searchBox.TextSize = 12
-searchBox.TextColor3 = Color3.fromRGB(248, 250, 252)
-searchBox.PlaceholderText = "Filter dino (e.g. rex, wyvern, sarco)"
-searchBox.PlaceholderColor3 = Color3.fromRGB(115, 128, 152)
-searchBox.Text = State.SpeciesFilter
-searchBox.ClearTextOnFocus = false
-searchBox.TextXAlignment = Enum.TextXAlignment.Left
-searchBox.ZIndex = 31
-Instance.new("UICorner", searchBox).CornerRadius = UDim.new(0, 8)
-local sbPad = Instance.new("UIPadding", searchBox)
-sbPad.PaddingLeft = UDim.new(0, 10)
-sbPad.PaddingRight = UDim.new(0, 8)
-local sbStroke = Instance.new("UIStroke", searchBox)
-sbStroke.Color = Color3.fromRGB(99, 102, 241)
-sbStroke.Transparency = 0.65
-searchBox:GetPropertyChangedSignal("Text"):Connect(function()
-    State.SpeciesFilter = searchBox.Text or ""
-end)
+local tabPill = Instance.new("Frame", tbIn)
+tabPill.Size = UDim2.new(0.5, -2, 1, 0); tabPill.Position = UDim2.new(0, 1, 0, 0)
+tabPill.BackgroundColor3 = Color3.fromRGB(16, 185, 129); tabPill.BackgroundTransparency = 0.08; tabPill.BorderSizePixel = 0; tabPill.ZIndex = 1
+Instance.new("UICorner", tabPill).CornerRadius = UDim.new(0, 6)
 
--- Animated Min-Level Dropdown (Pure-Vector Chevron, Never Click-to-Cycle!)
-do
-    local ddOpen = false
-    local lvOpts = {
-        { value = 0,   label = "Min Lv: Any (All)" },
-        { value = 50,  label = "Min Lv: 50+" },
-        { value = 100, label = "Min Lv: 100+ (Rare)" },
-        { value = 120, label = "Min Lv: 120+ (High)" },
-        { value = 140, label = "Min Lv: 140+ (Max)" },
-    }
-    local ddHolder = Instance.new("Frame", filterRow)
-    ddHolder.Position = UDim2.new(0.56, 4, 0, 0)
-    ddHolder.Size = UDim2.new(0.44, -4, 1, 0)
-    ddHolder.BackgroundTransparency = 1
-    ddHolder.ZIndex = 35
+local tabCtrlBtn = Instance.new("TextButton", tbIn)
+tabCtrlBtn.Size = UDim2.new(0.5, 0, 1, 0); tabCtrlBtn.BackgroundTransparency = 1
+tabCtrlBtn.Font = Enum.Font.GothamBold; tabCtrlBtn.TextSize = 11; tabCtrlBtn.TextColor3 = Color3.new(1, 1, 1)
+tabCtrlBtn.Text = "ESP & Visual Controls"; tabCtrlBtn.ZIndex = 2
+bindSpring(tabCtrlBtn, nil, 1.03, 0.95)
 
-    local ddBtn = Instance.new("TextButton", ddHolder)
-    ddBtn.Size = UDim2.new(1, 0, 1, 0)
-    ddBtn.BackgroundColor3 = Color3.fromRGB(24, 29, 46)
-    ddBtn.AutoButtonColor = false
-    ddBtn.BorderSizePixel = 0
-    ddBtn.Text = ""
-    ddBtn.ZIndex = 36
-    Instance.new("UICorner", ddBtn).CornerRadius = UDim.new(0, 8)
-    local ddStroke = Instance.new("UIStroke", ddBtn)
-    ddStroke.Color = Color3.fromRGB(251, 191, 36)
-    ddStroke.Transparency = 0.55
-    bindSpring(ddBtn, nil, 1.03, 0.96)
+local tabRadarBtn = Instance.new("TextButton", tbIn)
+tabRadarBtn.Position = UDim2.new(0.5, 0, 0, 0); tabRadarBtn.Size = UDim2.new(0.5, 0, 1, 0); tabRadarBtn.BackgroundTransparency = 1
+tabRadarBtn.Font = Enum.Font.GothamBold; tabRadarBtn.TextSize = 11; tabRadarBtn.TextColor3 = Color3.fromRGB(156, 169, 192)
+tabRadarBtn.Text = "Live Radar & Pin"; tabRadarBtn.ZIndex = 2
+bindSpring(tabRadarBtn, nil, 1.03, 0.95)
 
-    local ddLbl = Instance.new("TextLabel", ddBtn)
-    ddLbl.Position = UDim2.fromOffset(9, 0)
-    ddLbl.Size = UDim2.new(1, -26, 1, 0)
-    ddLbl.BackgroundTransparency = 1
-    ddLbl.Font = Enum.Font.GothamBold
-    ddLbl.TextSize = 11
-    ddLbl.TextColor3 = Color3.fromRGB(253, 224, 71)
-    ddLbl.TextXAlignment = Enum.TextXAlignment.Left
-    ddLbl.ZIndex = 37
+-- Reusable Pure-Vector Animated Dropdown Factory (Never click-to-cycle!)
+local activeDropdownClose = nil
+local function createDropdown(parent, cfg)
+    local open = false
+    local curVal = cfg.initial
 
-    -- Pure-vector chevron
-    local chev = Instance.new("Frame", ddBtn)
-    chev.AnchorPoint = Vector2.new(1, 0.5)
-    chev.Position = UDim2.new(1, -8, 0.5, 0)
-    chev.Size = UDim2.fromOffset(14, 14)
-    chev.BackgroundTransparency = 1
-    chev.ZIndex = 37
+    local holder = Instance.new("Frame", parent)
+    holder.Position = cfg.position; holder.Size = cfg.size; holder.BackgroundTransparency = 1; holder.ZIndex = cfg.zBase or 35
+
+    local btn = Instance.new("TextButton", holder)
+    btn.Size = UDim2.new(1, 0, 1, 0); btn.BackgroundColor3 = Color3.fromRGB(24, 29, 46)
+    btn.AutoButtonColor = false; btn.BorderSizePixel = 0; btn.Text = ""; btn.ZIndex = (cfg.zBase or 35) + 1
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+    local bStr = Instance.new("UIStroke", btn); bStr.Color = cfg.accent; bStr.Transparency = 0.55
+    bindSpring(btn, nil, 1.02, 0.96)
+
+    local lbl = Instance.new("TextLabel", btn)
+    lbl.Position = UDim2.fromOffset(9, 0); lbl.Size = UDim2.new(1, -28, 1, 0); lbl.BackgroundTransparency = 1
+    lbl.Font = Enum.Font.GothamBold; lbl.TextSize = 11; lbl.TextColor3 = cfg.accent
+    lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.TextTruncate = Enum.TextTruncate.AtEnd; lbl.ZIndex = (cfg.zBase or 35) + 2
+
+    local chev = Instance.new("Frame", btn)
+    chev.AnchorPoint = Vector2.new(1, 0.5); chev.Position = UDim2.new(1, -8, 0.5, 0); chev.Size = UDim2.fromOffset(14, 14)
+    chev.BackgroundTransparency = 1; chev.ZIndex = (cfg.zBase or 35) + 2
     local cL = Instance.new("Frame", chev)
     cL.AnchorPoint = Vector2.new(0.5, 0.5); cL.Position = UDim2.new(0.5, -2.5, 0.5, 0); cL.Size = UDim2.fromOffset(7, 2); cL.Rotation = 45
-    cL.BackgroundColor3 = Color3.fromRGB(253, 224, 71); cL.BorderSizePixel = 0; cL.ZIndex = 38; Instance.new("UICorner", cL).CornerRadius = UDim.new(1, 0)
+    cL.BackgroundColor3 = cfg.accent; cL.BorderSizePixel = 0; cL.ZIndex = (cfg.zBase or 35) + 3; Instance.new("UICorner", cL).CornerRadius = UDim.new(1, 0)
     local cR = Instance.new("Frame", chev)
     cR.AnchorPoint = Vector2.new(0.5, 0.5); cR.Position = UDim2.new(0.5, 2.5, 0.5, 0); cR.Size = UDim2.fromOffset(7, 2); cR.Rotation = -45
-    cR.BackgroundColor3 = Color3.fromRGB(253, 224, 71); cR.BorderSizePixel = 0; cR.ZIndex = 38; Instance.new("UICorner", cR).CornerRadius = UDim.new(1, 0)
+    cR.BackgroundColor3 = cfg.accent; cR.BorderSizePixel = 0; cR.ZIndex = (cfg.zBase or 35) + 3; Instance.new("UICorner", cR).CornerRadius = UDim.new(1, 0)
 
-    local fullH = (#lvOpts * 28) + 8
-    local ddMenu = Instance.new("Frame", ddHolder)
-    ddMenu.Position = UDim2.new(0, 0, 1, 5)
-    ddMenu.Size = UDim2.new(1, 0, 0, 0)
-    ddMenu.BackgroundColor3 = Color3.fromRGB(16, 19, 34)
-    ddMenu.BorderSizePixel = 0
-    ddMenu.ClipsDescendants = true
-    ddMenu.Visible = false
-    ddMenu.ZIndex = 50
-    Instance.new("UICorner", ddMenu).CornerRadius = UDim.new(0, 8)
-    local dmS = Instance.new("UIStroke", ddMenu)
-    dmS.Color = Color3.fromRGB(251, 191, 36); dmS.Transparency = 0.35
-    local dmP = Instance.new("UIPadding", ddMenu)
-    dmP.PaddingTop = UDim.new(0, 4); dmP.PaddingBottom = UDim.new(0, 4); dmP.PaddingLeft = UDim.new(0, 4); dmP.PaddingRight = UDim.new(0, 4)
-    local dmL = Instance.new("UIListLayout", ddMenu)
-    dmL.SortOrder = Enum.SortOrder.LayoutOrder; dmL.Padding = UDim.new(0, 2)
+    local fullH = (#cfg.options * 28) + 8
+    local menu = Instance.new("Frame", holder)
+    menu.Position = UDim2.new(0, 0, 1, 5); menu.Size = UDim2.new(1, 0, 0, 0)
+    menu.BackgroundColor3 = Color3.fromRGB(16, 19, 34); menu.BorderSizePixel = 0
+    menu.ClipsDescendants = true; menu.Visible = false; menu.ZIndex = 55
+    Instance.new("UICorner", menu).CornerRadius = UDim.new(0, 8)
+    local mStr = Instance.new("UIStroke", menu); mStr.Color = cfg.accent; mStr.Transparency = 0.35
+    local mPad = Instance.new("UIPadding", menu)
+    mPad.PaddingTop = UDim.new(0, 4); mPad.PaddingBottom = UDim.new(0, 4); mPad.PaddingLeft = UDim.new(0, 4); mPad.PaddingRight = UDim.new(0, 4)
+    local mLay = Instance.new("UIListLayout", menu); mLay.SortOrder = Enum.SortOrder.LayoutOrder; mLay.Padding = UDim.new(0, 2)
 
-    local optRefs = {}
-    local function syncDd()
-        ddLbl.Text = (State.MinLevel == 0) and "Min Lv: Any" or ("Min Lv: " .. tostring(State.MinLevel) .. "+")
-        for _, it in ipairs(optRefs) do
-            local sel = (it.v == State.MinLevel)
+    local refs = {}
+    local function sync()
+        for _, o in ipairs(cfg.options) do
+            if o.value == curVal then lbl.Text = o.short or o.label; break end
+        end
+        for _, it in ipairs(refs) do
+            local sel = (it.v == curVal)
             it.pill.Visible = sel
-            it.txt.TextColor3 = sel and Color3.fromRGB(253, 224, 71) or Color3.fromRGB(226, 232, 240)
+            it.txt.TextColor3 = sel and cfg.accent or Color3.fromRGB(226, 232, 240)
             it.btn.BackgroundTransparency = sel and 0.15 or 1
         end
     end
 
-    local function closeDd()
-        if not ddOpen then return end
-        ddOpen = false
+    local function close()
+        if not open then return end
+        open = false
+        if activeDropdownClose == close then activeDropdownClose = nil end
         TweenService:Create(chev, TweenInfo.new(0.20, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Rotation = 0 }):Play()
-        TweenService:Create(ddMenu, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.In), { Size = UDim2.new(1, 0, 0, 0) }):Play()
-        task.delay(0.19, function() if not ddOpen and State.Alive then ddMenu.Visible = false end end)
+        TweenService:Create(menu, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.In), { Size = UDim2.new(1, 0, 0, 0) }):Play()
+        task.delay(0.19, function() if not open and State.Alive then menu.Visible = false end end)
     end
 
-    ddBtn.MouseButton1Click:Connect(function()
-        if ddOpen then closeDd(); return end
-        ddOpen = true
-        ddMenu.Visible = true
-        ddMenu.Size = UDim2.new(1, 0, 0, 0)
+    btn.MouseButton1Click:Connect(function()
+        if open then close(); return end
+        if activeDropdownClose and activeDropdownClose ~= close then activeDropdownClose() end
+        open = true; activeDropdownClose = close
+        menu.Visible = true; menu.Size = UDim2.new(1, 0, 0, 0)
         TweenService:Create(chev, TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Rotation = 180 }):Play()
-        TweenService:Create(ddMenu, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = UDim2.new(1, 0, 0, fullH) }):Play()
+        TweenService:Create(menu, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = UDim2.new(1, 0, 0, fullH) }):Play()
     end)
 
-    for idx, opt in ipairs(lvOpts) do
-        local ob = Instance.new("TextButton", ddMenu)
+    for idx, opt in ipairs(cfg.options) do
+        local ob = Instance.new("TextButton", menu)
         ob.LayoutOrder = idx; ob.Size = UDim2.new(1, 0, 0, 26)
         ob.BackgroundColor3 = Color3.fromRGB(36, 44, 72); ob.BackgroundTransparency = 1
-        ob.AutoButtonColor = false; ob.BorderSizePixel = 0; ob.Text = ""; ob.ZIndex = 51
+        ob.AutoButtonColor = false; ob.BorderSizePixel = 0; ob.Text = ""; ob.ZIndex = 56
         Instance.new("UICorner", ob).CornerRadius = UDim.new(0, 6)
 
         local pill = Instance.new("Frame", ob)
         pill.AnchorPoint = Vector2.new(0, 0.5); pill.Position = UDim2.new(0, 3, 0.5, 0); pill.Size = UDim2.fromOffset(3, 14)
-        pill.BackgroundColor3 = Color3.fromRGB(251, 191, 36); pill.BorderSizePixel = 0; pill.Visible = false; pill.ZIndex = 52
+        pill.BackgroundColor3 = cfg.accent; pill.BorderSizePixel = 0; pill.Visible = false; pill.ZIndex = 57
         Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
 
         local ot = Instance.new("TextLabel", ob)
         ot.Position = UDim2.fromOffset(10, 0); ot.Size = UDim2.new(1, -14, 1, 0); ot.BackgroundTransparency = 1
-        ot.Font = Enum.Font.GothamSemibold; ot.TextSize = 11; ot.TextXAlignment = Enum.TextXAlignment.Left; ot.Text = opt.label; ot.ZIndex = 52
+        ot.Font = Enum.Font.GothamSemibold; ot.TextSize = 11; ot.TextXAlignment = Enum.TextXAlignment.Left; ot.Text = opt.label; ot.ZIndex = 57
 
         ob.MouseEnter:Connect(function() TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundTransparency = 0.1 }):Play() end)
         ob.MouseLeave:Connect(function()
-            local sel = (opt.value == State.MinLevel)
+            local sel = (opt.value == curVal)
             TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundTransparency = sel and 0.15 or 1 }):Play()
         end)
         ob.MouseButton1Click:Connect(function()
-            State.MinLevel = opt.value
-            syncDd()
-            saveCfg()
-            closeDd()
+            curVal = opt.value; sync(); cfg.onSelect(opt.value); saveCfg(); close()
         end)
-        table.insert(optRefs, { v = opt.value, btn = ob, txt = ot, pill = pill })
+        table.insert(refs, { v = opt.value, btn = ob, txt = ot, pill = pill })
     end
-    syncDd()
+    sync()
+    return close
 end
 
--- Second Filter Row: Animated Ore Filter Dropdown (Pure-Vector Chevron)
-local oreFilterRow = Instance.new("Frame", root)
-oreFilterRow.Position = UDim2.fromOffset(12, 142)
-oreFilterRow.Size = UDim2.new(1, -24, 0, 30)
-oreFilterRow.BackgroundTransparency = 1
-oreFilterRow.ZIndex = 28
+-- ==========================================
+-- TAB 1: ESP & Visual Controls Page
+-- ==========================================
+local ctrlPage = Instance.new("Frame", root)
+ctrlPage.Position = UDim2.fromOffset(12, 140)
+ctrlPage.Size = UDim2.new(1, -24, 1, -168)
+ctrlPage.BackgroundTransparency = 1
+ctrlPage.Visible = true
 
-do
-    local odOpen = false
-    local oreOpts = {
+-- Row 1: Dino Search + Min Level Dropdown
+local searchBox = Instance.new("TextBox", ctrlPage)
+searchBox.Size = UDim2.new(0.56, -4, 0, 30)
+searchBox.BackgroundColor3 = Color3.fromRGB(17, 20, 34); searchBox.Font = Enum.Font.GothamMedium; searchBox.TextSize = 12
+searchBox.TextColor3 = Color3.fromRGB(248, 250, 252); searchBox.PlaceholderText = "Filter dino (e.g. rex, wyvern, sarco)"
+searchBox.PlaceholderColor3 = Color3.fromRGB(115, 128, 152); searchBox.Text = State.SpeciesFilter
+searchBox.ClearTextOnFocus = false; searchBox.TextXAlignment = Enum.TextXAlignment.Left; searchBox.ZIndex = 31
+Instance.new("UICorner", searchBox).CornerRadius = UDim.new(0, 8)
+local sbPad = Instance.new("UIPadding", searchBox); sbPad.PaddingLeft = UDim.new(0, 10); sbPad.PaddingRight = UDim.new(0, 8)
+local sbStroke = Instance.new("UIStroke", searchBox); sbStroke.Color = Color3.fromRGB(99, 102, 241); sbStroke.Transparency = 0.65
+searchBox:GetPropertyChangedSignal("Text"):Connect(function() State.SpeciesFilter = searchBox.Text or "" end)
+
+createDropdown(ctrlPage, {
+    position = UDim2.new(0.56, 4, 0, 0),
+    size = UDim2.new(0.44, -4, 0, 30),
+    accent = Color3.fromRGB(253, 224, 71),
+    initial = State.MinLevel,
+    zBase = 40,
+    options = {
+        { value = 0,   short = "Min Lv: Any",  label = "Min Lv: Any (All)" },
+        { value = 50,  short = "Min Lv: 50+",  label = "Min Lv: 50+" },
+        { value = 100, short = "Min Lv: 100+", label = "Min Lv: 100+ (Rare)" },
+        { value = 120, short = "Min Lv: 120+", label = "Min Lv: 120+ (High)" },
+        { value = 140, short = "Min Lv: 140+", label = "Min Lv: 140+ (Max)" },
+    },
+    onSelect = function(v) State.MinLevel = v end,
+})
+
+-- Row 2: Ore Filter Dropdown
+createDropdown(ctrlPage, {
+    position = UDim2.fromOffset(0, 36),
+    size = UDim2.new(1, 0, 0, 30),
+    accent = Color3.fromRGB(103, 232, 249),
+    initial = State.OreFilter,
+    zBase = 34,
+    options = {
         { value = "RareOres",    label = "Ores: All Rare (Metal / Crystal / Oil / Obsidian)" },
         { value = "Metal",       label = "Ores: Metal / Rich Metal Only" },
         { value = "Crystal",     label = "Ores: Crystal / Pearls / Gems Only" },
         { value = "OilObsidian", label = "Ores: Oil & Obsidian Only" },
         { value = "WithFlint",   label = "Ores: All Ores + Flint Rocks" },
         { value = "RareFlora",   label = "Rare Flora: Mushrooms / Flowers / Sap" },
-    }
+    },
+    onSelect = function(v) State.OreFilter = v end,
+})
 
-    local odBtn = Instance.new("TextButton", oreFilterRow)
-    odBtn.Size = UDim2.new(1, 0, 1, 0)
-    odBtn.BackgroundColor3 = Color3.fromRGB(24, 29, 46)
-    odBtn.AutoButtonColor = false
-    odBtn.BorderSizePixel = 0
-    odBtn.Text = ""
-    odBtn.ZIndex = 29
-    Instance.new("UICorner", odBtn).CornerRadius = UDim.new(0, 8)
-    local odStroke = Instance.new("UIStroke", odBtn)
-    odStroke.Color = Color3.fromRGB(103, 232, 249)
-    odStroke.Transparency = 0.55
-    bindSpring(odBtn, nil, 1.02, 0.97)
-
-    local odLbl = Instance.new("TextLabel", odBtn)
-    odLbl.Position = UDim2.fromOffset(10, 0)
-    odLbl.Size = UDim2.new(1, -30, 1, 0)
-    odLbl.BackgroundTransparency = 1
-    odLbl.Font = Enum.Font.GothamBold
-    odLbl.TextSize = 11
-    odLbl.TextColor3 = Color3.fromRGB(103, 232, 249)
-    odLbl.TextXAlignment = Enum.TextXAlignment.Left
-    odLbl.TextTruncate = Enum.TextTruncate.AtEnd
-    odLbl.ZIndex = 30
-
-    local oChev = Instance.new("Frame", odBtn)
-    oChev.AnchorPoint = Vector2.new(1, 0.5); oChev.Position = UDim2.new(1, -9, 0.5, 0); oChev.Size = UDim2.fromOffset(14, 14)
-    oChev.BackgroundTransparency = 1; oChev.ZIndex = 30
-    local ocL = Instance.new("Frame", oChev)
-    ocL.AnchorPoint = Vector2.new(0.5, 0.5); ocL.Position = UDim2.new(0.5, -2.5, 0.5, 0); ocL.Size = UDim2.fromOffset(7, 2); ocL.Rotation = 45
-    ocL.BackgroundColor3 = Color3.fromRGB(103, 232, 249); ocL.BorderSizePixel = 0; ocL.ZIndex = 31; Instance.new("UICorner", ocL).CornerRadius = UDim.new(1, 0)
-    local ocR = Instance.new("Frame", oChev)
-    ocR.AnchorPoint = Vector2.new(0.5, 0.5); ocR.Position = UDim2.new(0.5, 2.5, 0.5, 0); ocR.Size = UDim2.fromOffset(7, 2); ocR.Rotation = -45
-    ocR.BackgroundColor3 = Color3.fromRGB(103, 232, 249); ocR.BorderSizePixel = 0; ocR.ZIndex = 31; Instance.new("UICorner", ocR).CornerRadius = UDim.new(1, 0)
-
-    local oFullH = (#oreOpts * 28) + 8
-    local odMenu = Instance.new("Frame", oreFilterRow)
-    odMenu.Position = UDim2.new(0, 0, 1, 5); odMenu.Size = UDim2.new(1, 0, 0, 0)
-    odMenu.BackgroundColor3 = Color3.fromRGB(16, 19, 34); odMenu.BorderSizePixel = 0
-    odMenu.ClipsDescendants = true; odMenu.Visible = false; odMenu.ZIndex = 48
-    Instance.new("UICorner", odMenu).CornerRadius = UDim.new(0, 8)
-    local omS = Instance.new("UIStroke", odMenu); omS.Color = Color3.fromRGB(103, 232, 249); omS.Transparency = 0.35
-    local omP = Instance.new("UIPadding", odMenu)
-    omP.PaddingTop = UDim.new(0, 4); omP.PaddingBottom = UDim.new(0, 4); omP.PaddingLeft = UDim.new(0, 4); omP.PaddingRight = UDim.new(0, 4)
-    local omL = Instance.new("UIListLayout", odMenu); omL.SortOrder = Enum.SortOrder.LayoutOrder; omL.Padding = UDim.new(0, 2)
-
-    local oRefs = {}
-    local function syncOd()
-        for _, opt in ipairs(oreOpts) do
-            if opt.value == State.OreFilter then odLbl.Text = opt.label; break end
-        end
-        for _, it in ipairs(oRefs) do
-            local sel = (it.v == State.OreFilter)
-            it.pill.Visible = sel
-            it.txt.TextColor3 = sel and Color3.fromRGB(103, 232, 249) or Color3.fromRGB(226, 232, 240)
-            it.btn.BackgroundTransparency = sel and 0.15 or 1
-        end
-    end
-
-    local function closeOd()
-        if not odOpen then return end
-        odOpen = false
-        TweenService:Create(oChev, TweenInfo.new(0.20, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Rotation = 0 }):Play()
-        TweenService:Create(odMenu, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.In), { Size = UDim2.new(1, 0, 0, 0) }):Play()
-        task.delay(0.19, function() if not odOpen and State.Alive then odMenu.Visible = false end end)
-    end
-
-    odBtn.MouseButton1Click:Connect(function()
-        if odOpen then closeOd(); return end
-        odOpen = true
-        odMenu.Visible = true
-        odMenu.Size = UDim2.new(1, 0, 0, 0)
-        TweenService:Create(oChev, TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Rotation = 180 }):Play()
-        TweenService:Create(odMenu, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = UDim2.new(1, 0, 0, oFullH) }):Play()
-    end)
-
-    for idx, opt in ipairs(oreOpts) do
-        local ob = Instance.new("TextButton", odMenu)
-        ob.LayoutOrder = idx; ob.Size = UDim2.new(1, 0, 0, 26)
-        ob.BackgroundColor3 = Color3.fromRGB(36, 44, 72); ob.BackgroundTransparency = 1
-        ob.AutoButtonColor = false; ob.BorderSizePixel = 0; ob.Text = ""; ob.ZIndex = 49
-        Instance.new("UICorner", ob).CornerRadius = UDim.new(0, 6)
-
-        local pill = Instance.new("Frame", ob)
-        pill.AnchorPoint = Vector2.new(0, 0.5); pill.Position = UDim2.new(0, 3, 0.5, 0); pill.Size = UDim2.fromOffset(3, 14)
-        pill.BackgroundColor3 = Color3.fromRGB(103, 232, 249); pill.BorderSizePixel = 0; pill.Visible = false; pill.ZIndex = 50
-        Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
-
-        local ot = Instance.new("TextLabel", ob)
-        ot.Position = UDim2.fromOffset(10, 0); ot.Size = UDim2.new(1, -14, 1, 0); ot.BackgroundTransparency = 1
-        ot.Font = Enum.Font.GothamSemibold; ot.TextSize = 11; ot.TextXAlignment = Enum.TextXAlignment.Left; ot.Text = opt.label; ot.ZIndex = 50
-
-        ob.MouseEnter:Connect(function() TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundTransparency = 0.1 }):Play() end)
-        ob.MouseLeave:Connect(function()
-            local sel = (opt.value == State.OreFilter)
-            TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundTransparency = sel and 0.15 or 1 }):Play()
-        end)
-        ob.MouseButton1Click:Connect(function()
-            State.OreFilter = opt.value
-            syncOd()
-            saveCfg()
-            closeOd()
-        end)
-        table.insert(oRefs, { v = opt.value, btn = ob, txt = ot, pill = pill })
-    end
-    syncOd()
-end
-
--- Two-Column Toggles Panel
-local leftCol = Instance.new("Frame", root)
-leftCol.Position = UDim2.fromOffset(12, 180)
-leftCol.Size = UDim2.new(0.5, -16, 0, 274)
-leftCol.BackgroundColor3 = Color3.fromRGB(15, 18, 30)
-leftCol.BorderSizePixel = 0
+-- Two-Column Toggles (Balanced 7 + 7)
+local leftCol = Instance.new("Frame", ctrlPage)
+leftCol.Position = UDim2.fromOffset(0, 74); leftCol.Size = UDim2.new(0.5, -4, 0, 276)
+leftCol.BackgroundColor3 = Color3.fromRGB(15, 18, 30); leftCol.BorderSizePixel = 0
 Instance.new("UICorner", leftCol).CornerRadius = UDim.new(0, 10)
-local lcPad = Instance.new("UIPadding", leftCol)
-lcPad.PaddingTop = UDim.new(0, 8); lcPad.PaddingLeft = UDim.new(0, 8); lcPad.PaddingRight = UDim.new(0, 8)
-local lcLay = Instance.new("UIListLayout", leftCol)
-lcLay.SortOrder = Enum.SortOrder.LayoutOrder; lcLay.Padding = UDim.new(0, 6)
+local lcPad = Instance.new("UIPadding", leftCol); lcPad.PaddingTop = UDim.new(0, 7); lcPad.PaddingLeft = UDim.new(0, 7); lcPad.PaddingRight = UDim.new(0, 7)
+local lcLay = Instance.new("UIListLayout", leftCol); lcLay.SortOrder = Enum.SortOrder.LayoutOrder; lcLay.Padding = UDim.new(0, 5)
 
-local rightCol = Instance.new("Frame", root)
-rightCol.Position = UDim2.new(0.5, 4, 0, 180)
-rightCol.Size = UDim2.new(0.5, -16, 0, 274)
-rightCol.BackgroundColor3 = Color3.fromRGB(15, 18, 30)
-rightCol.BorderSizePixel = 0
+local rightCol = Instance.new("Frame", ctrlPage)
+rightCol.Position = UDim2.new(0.5, 4, 0, 74); rightCol.Size = UDim2.new(0.5, -4, 0, 276)
+rightCol.BackgroundColor3 = Color3.fromRGB(15, 18, 30); rightCol.BorderSizePixel = 0
 Instance.new("UICorner", rightCol).CornerRadius = UDim.new(0, 10)
-local rcPad = Instance.new("UIPadding", rightCol)
-rcPad.PaddingTop = UDim.new(0, 8); rcPad.PaddingLeft = UDim.new(0, 8); rcPad.PaddingRight = UDim.new(0, 8)
-local rcLay = Instance.new("UIListLayout", rightCol)
-rcLay.SortOrder = Enum.SortOrder.LayoutOrder; rcLay.Padding = UDim.new(0, 6)
+local rcPad = Instance.new("UIPadding", rightCol); rcPad.PaddingTop = UDim.new(0, 7); rcPad.PaddingLeft = UDim.new(0, 7); rcPad.PaddingRight = UDim.new(0, 7)
+local rcLay = Instance.new("UIListLayout", rightCol); rcLay.SortOrder = Enum.SortOrder.LayoutOrder; rcLay.Padding = UDim.new(0, 5)
 
 local function addSectionHeader(parent, text)
     local h = Instance.new("TextLabel", parent)
-    h.Size = UDim2.new(1, 0, 0, 16)
-    h.BackgroundTransparency = 1
-    h.Font = Enum.Font.GothamBold
-    h.TextSize = 10
-    h.TextColor3 = Color3.fromRGB(130, 148, 178)
-    h.TextXAlignment = Enum.TextXAlignment.Left
-    h.Text = text
+    h.Size = UDim2.new(1, 0, 0, 14); h.BackgroundTransparency = 1; h.Font = Enum.Font.GothamBold; h.TextSize = 9
+    h.TextColor3 = Color3.fromRGB(130, 148, 178); h.TextXAlignment = Enum.TextXAlignment.Left; h.Text = text
 end
 
 local function addToggle(parent, label, key, accent, onChange)
     local row = Instance.new("TextButton", parent)
-    row.Size = UDim2.new(1, 0, 0, 32)
-    row.BackgroundColor3 = Color3.fromRGB(22, 26, 42)
-    row.AutoButtonColor = false
-    row.BorderSizePixel = 0
-    row.Text = ""
-    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+    row.Size = UDim2.new(1, 0, 0, 30); row.BackgroundColor3 = Color3.fromRGB(22, 26, 42)
+    row.AutoButtonColor = false; row.BorderSizePixel = 0; row.Text = ""
+    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 7)
 
     local bar = Instance.new("Frame", row)
-    bar.AnchorPoint = Vector2.new(0, 0.5)
-    bar.Position = UDim2.new(0, 4, 0.5, 0)
-    bar.Size = UDim2.fromOffset(3, 16)
-    bar.BorderSizePixel = 0
+    bar.AnchorPoint = Vector2.new(0, 0.5); bar.Position = UDim2.new(0, 4, 0.5, 0); bar.Size = UDim2.fromOffset(3, 14); bar.BorderSizePixel = 0
     Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
 
     local txt = Instance.new("TextLabel", row)
-    txt.Position = UDim2.fromOffset(13, 0)
-    txt.Size = UDim2.new(1, -56, 1, 0)
-    txt.BackgroundTransparency = 1
-    txt.Font = Enum.Font.GothamMedium
-    txt.TextSize = 11
-    txt.TextXAlignment = Enum.TextXAlignment.Left
-    txt.Text = label
+    txt.Position = UDim2.fromOffset(12, 0); txt.Size = UDim2.new(1, -52, 1, 0); txt.BackgroundTransparency = 1
+    txt.Font = Enum.Font.GothamMedium; txt.TextSize = 11; txt.TextXAlignment = Enum.TextXAlignment.Left; txt.Text = label; txt.TextTruncate = Enum.TextTruncate.AtEnd
 
     local pill = Instance.new("Frame", row)
-    pill.AnchorPoint = Vector2.new(1, 0.5)
-    pill.Position = UDim2.new(1, -8, 0.5, 0)
-    pill.Size = UDim2.fromOffset(34, 18)
-    pill.BorderSizePixel = 0
+    pill.AnchorPoint = Vector2.new(1, 0.5); pill.Position = UDim2.new(1, -7, 0.5, 0); pill.Size = UDim2.fromOffset(32, 17); pill.BorderSizePixel = 0
     Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
 
     local knob = Instance.new("Frame", pill)
-    knob.AnchorPoint = Vector2.new(0, 0.5)
-    knob.Size = UDim2.fromOffset(14, 14)
-    knob.BackgroundColor3 = Color3.new(1, 1, 1)
-    knob.BorderSizePixel = 0
+    knob.AnchorPoint = Vector2.new(0, 0.5); knob.Size = UDim2.fromOffset(13, 13); knob.BackgroundColor3 = Color3.new(1, 1, 1); knob.BorderSizePixel = 0
     Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 
     local function sync(anim)
@@ -1390,11 +1496,9 @@ local function addToggle(parent, label, key, accent, onChange)
             BackgroundColor3 = on and accent or Color3.fromRGB(48, 56, 78),
         }):Play()
         TweenService:Create(knob, TweenInfo.new(d, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-            Position = on and UDim2.new(1, -16, 0.5, 0) or UDim2.new(0, 2, 0.5, 0),
+            Position = on and UDim2.new(1, -15, 0.5, 0) or UDim2.new(0, 2, 0.5, 0),
         }):Play()
-        TweenService:Create(bar, TweenInfo.new(d), {
-            BackgroundColor3 = on and accent or Color3.fromRGB(58, 66, 88),
-        }):Play()
+        TweenService:Create(bar, TweenInfo.new(d), { BackgroundColor3 = on and accent or Color3.fromRGB(58, 66, 88) }):Play()
         txt.TextColor3 = on and Color3.fromRGB(248, 250, 252) or Color3.fromRGB(148, 163, 184)
     end
     sync(false)
@@ -1403,70 +1507,53 @@ local function addToggle(parent, label, key, accent, onChange)
     row.MouseLeave:Connect(function() TweenService:Create(row, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(22, 26, 42) }):Play() end)
     row.MouseButton1Click:Connect(function()
         State[key] = not State[key]
-        sync(true)
-        saveCfg()
+        sync(true); saveCfg()
         if onChange then onChange(State[key]) end
     end)
 end
 
-addSectionHeader(leftCol, "CREATURES & PLAYERS")
-addToggle(leftCol, "Wild Dinos",      "ShowWild",     Color3.fromRGB(251, 146, 60))
-addToggle(leftCol, "Tamed Dinos",     "ShowTamed",    Color3.fromRGB(52, 211, 153))
-addToggle(leftCol, "HP & Torpor Bar", "ShowHP",       Color3.fromRGB(74, 222, 128), function(v) State.ShowTorpor = v end)
-addToggle(leftCol, "Players (PvP)",   "ShowPlayers",  Color3.fromRGB(248, 113, 113))
-addToggle(leftCol, "Sleepers",        "ShowSleepers", Color3.fromRGB(251, 113, 133))
-addToggle(leftCol, "Bosses / Worms",  "ShowBosses",   Color3.fromRGB(244, 63, 94))
+addSectionHeader(leftCol, "CREATURES, TAMING & PVP")
+addToggle(leftCol, "Wild Dinos",       "ShowWild",      Color3.fromRGB(251, 146, 60))
+addToggle(leftCol, "Tamed Dinos",      "ShowTamed",     Color3.fromRGB(52, 211, 153))
+addToggle(leftCol, "HP & Torpor",      "ShowHP",        Color3.fromRGB(74, 222, 128), function(v) State.ShowTorpor = v end)
+addToggle(leftCol, "Taming Monitor",   "TamingMonitor", Color3.fromRGB(168, 85, 247))
+addToggle(leftCol, "Players & Sleep",  "ShowPlayers",   Color3.fromRGB(248, 113, 113), function(v) State.ShowSleepers = v end)
+addToggle(leftCol, "PvP Ambush Alert", "PvPAlert",      Color3.fromRGB(244, 63, 94))
+addToggle(leftCol, "Rare 130+ Ping",   "RareAlert",     Color3.fromRGB(251, 191, 36))
 
-addSectionHeader(rightCol, "ORES, LOOT & VISUALS")
-addToggle(rightCol, "Ores & Rare Nodes", "ShowOres",       Color3.fromRGB(103, 232, 249))
-addToggle(rightCol, "Supply Drops",      "ShowDrops",      Color3.fromRGB(56, 189, 248))
-addToggle(rightCol, "Wyvern Nests/Eggs", "ShowNests",      Color3.fromRGB(232, 121, 249), function(v) State.ShowEggs = v end)
-addToggle(rightCol, "Beaver Dams",       "ShowDams",       Color3.fromRGB(45, 212, 191))
-addToggle(rightCol, "Fullbright",        "Fullbright",     Color3.fromRGB(250, 204, 21), applySafeVisuals)
-addToggle(rightCol, "Clear Fog",         "NoFog",          Color3.fromRGB(125, 211, 252), applySafeVisuals)
+addSectionHeader(rightCol, "ORES, LOOT, RAID & VISUALS")
+addToggle(rightCol, "Ores & Rare",      "ShowOres",       Color3.fromRGB(103, 232, 249))
+addToggle(rightCol, "Supply Drops",     "ShowDrops",      Color3.fromRGB(56, 189, 248))
+addToggle(rightCol, "Nests & Eggs",     "ShowNests",      Color3.fromRGB(232, 121, 249), function(v) State.ShowEggs = v end)
+addToggle(rightCol, "Beaver Dams",      "ShowDams",       Color3.fromRGB(45, 212, 191))
+addToggle(rightCol, "Raid Containers",  "ShowContainers", Color3.fromRGB(203, 213, 225))
+addToggle(rightCol, "Fullbright",       "Fullbright",     Color3.fromRGB(250, 204, 21), applySafeVisuals)
+addToggle(rightCol, "Clear Fog & Water","NoFogWater",     Color3.fromRGB(125, 211, 252), applySafeVisuals)
 
 -- Max Render Distance Slider
-local distCard = Instance.new("Frame", root)
-distCard.Position = UDim2.new(0, 12, 1, -76)
-distCard.Size = UDim2.new(1, -24, 0, 46)
-distCard.BackgroundColor3 = Color3.fromRGB(15, 18, 30)
-distCard.BorderSizePixel = 0
+local distCard = Instance.new("Frame", ctrlPage)
+distCard.Position = UDim2.new(0, 0, 1, -48); distCard.Size = UDim2.new(1, 0, 0, 44)
+distCard.BackgroundColor3 = Color3.fromRGB(15, 18, 30); distCard.BorderSizePixel = 0
 Instance.new("UICorner", distCard).CornerRadius = UDim.new(0, 10)
 
 local distTitle = Instance.new("TextLabel", distCard)
-distTitle.Position = UDim2.fromOffset(12, 6)
-distTitle.Size = UDim2.new(0.65, 0, 0, 15)
-distTitle.BackgroundTransparency = 1
-distTitle.Font = Enum.Font.GothamBold
-distTitle.TextSize = 10
-distTitle.TextColor3 = Color3.fromRGB(148, 163, 184)
-distTitle.TextXAlignment = Enum.TextXAlignment.Left
-distTitle.Text = "MAX SCOUT DISTANCE"
+distTitle.Position = UDim2.fromOffset(12, 5); distTitle.Size = UDim2.new(0.65, 0, 0, 14); distTitle.BackgroundTransparency = 1
+distTitle.Font = Enum.Font.GothamBold; distTitle.TextSize = 10; distTitle.TextColor3 = Color3.fromRGB(148, 163, 184)
+distTitle.TextXAlignment = Enum.TextXAlignment.Left; distTitle.Text = "MAX SCOUT DISTANCE"
 
 local distVal = Instance.new("TextLabel", distCard)
-distVal.AnchorPoint = Vector2.new(1, 0)
-distVal.Position = UDim2.new(1, -12, 0, 6)
-distVal.Size = UDim2.fromOffset(80, 15)
-distVal.BackgroundTransparency = 1
-distVal.Font = Enum.Font.GothamBold
-distVal.TextSize = 11
-distVal.TextColor3 = Color3.fromRGB(56, 189, 248)
-distVal.TextXAlignment = Enum.TextXAlignment.Right
-distVal.Text = tostring(State.MaxDist) .. "m"
+distVal.AnchorPoint = Vector2.new(1, 0); distVal.Position = UDim2.new(1, -12, 0, 5); distVal.Size = UDim2.fromOffset(80, 14)
+distVal.BackgroundTransparency = 1; distVal.Font = Enum.Font.GothamBold; distVal.TextSize = 11
+distVal.TextColor3 = Color3.fromRGB(56, 189, 248); distVal.TextXAlignment = Enum.TextXAlignment.Right; distVal.Text = tostring(State.MaxDist) .. "m"
 
 local track = Instance.new("TextButton", distCard)
-track.Position = UDim2.fromOffset(12, 28)
-track.Size = UDim2.new(1, -24, 0, 8)
-track.BackgroundColor3 = Color3.fromRGB(30, 36, 56)
-track.AutoButtonColor = false
-track.BorderSizePixel = 0
-track.Text = ""
+track.Position = UDim2.fromOffset(12, 26); track.Size = UDim2.new(1, -24, 0, 8)
+track.BackgroundColor3 = Color3.fromRGB(30, 36, 56); track.AutoButtonColor = false; track.BorderSizePixel = 0; track.Text = ""
 Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
 
 local fill = Instance.new("Frame", track)
 fill.Size = UDim2.new(math.clamp((State.MaxDist - 200) / 3800, 0, 1), 0, 1, 0)
-fill.BackgroundColor3 = Color3.fromRGB(56, 189, 248)
-fill.BorderSizePixel = 0
+fill.BackgroundColor3 = Color3.fromRGB(56, 189, 248); fill.BorderSizePixel = 0
 Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 local fg = Instance.new("UIGradient", fill)
 fg.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(52, 211, 153)), ColorSequenceKeypoint.new(1, Color3.fromRGB(56, 189, 248)) })
@@ -1490,14 +1577,193 @@ do
     end)
 end
 
+-- ==========================================
+-- TAB 2: Live Radar List & Pin Target Page
+-- ==========================================
+local radarPage = Instance.new("Frame", root)
+radarPage.Position = UDim2.fromOffset(12, 140)
+radarPage.Size = UDim2.new(1, -24, 1, -168)
+radarPage.BackgroundTransparency = 1
+radarPage.Visible = false
+
+local rebuildRadarList
+
+createDropdown(radarPage, {
+    position = UDim2.fromOffset(0, 0),
+    size = UDim2.new(0.56, -4, 0, 30),
+    accent = Color3.fromRGB(56, 189, 248),
+    initial = State.RadarCategory,
+    zBase = 40,
+    options = {
+        { value = "All",       short = "Show: All Targets",     label = "Show: All Nearby Targets" },
+        { value = "HighDinos", short = "Show: Lv 100+ & Boss",  label = "Show: Lv 100+ Dinos & Bosses" },
+        { value = "WildDinos", short = "Show: All Dinos",       label = "Show: All Wild & Tamed Dinos" },
+        { value = "Ores",      short = "Show: Ores & Rare",     label = "Show: Ores & Rare Resources" },
+        { value = "Loot",      short = "Show: Drops/Nests/Dams",label = "Show: Drops, Nests, Eggs & Dams" },
+        { value = "Players",   short = "Show: Players & Raid",  label = "Show: Players, Sleepers & Raid" },
+    },
+    onSelect = function(v) State.RadarCategory = v; if rebuildRadarList then rebuildRadarList() end end,
+})
+
+createDropdown(radarPage, {
+    position = UDim2.new(0.56, 4, 0, 0),
+    size = UDim2.new(0.44, -4, 0, 30),
+    accent = Color3.fromRGB(196, 181, 253),
+    initial = State.RadarSort,
+    zBase = 40,
+    options = {
+        { value = "Closest",   short = "Sort: Closest",    label = "Sort: Closest Distance" },
+        { value = "HighLevel", short = "Sort: High Level", label = "Sort: Highest Level First" },
+    },
+    onSelect = function(v) State.RadarSort = v; if rebuildRadarList then rebuildRadarList() end end,
+})
+
+local radarScroll = Instance.new("ScrollingFrame", radarPage)
+radarScroll.Position = UDim2.fromOffset(0, 38)
+radarScroll.Size = UDim2.new(1, 0, 1, -42)
+radarScroll.BackgroundColor3 = Color3.fromRGB(15, 18, 30)
+radarScroll.BorderSizePixel = 0
+radarScroll.ScrollBarThickness = 5
+radarScroll.ScrollBarImageColor3 = Color3.fromRGB(139, 92, 246)
+radarScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+radarScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Instance.new("UICorner", radarScroll).CornerRadius = UDim.new(0, 10)
+local rsPad = Instance.new("UIPadding", radarScroll)
+rsPad.PaddingTop = UDim.new(0, 6); rsPad.PaddingBottom = UDim.new(0, 6); rsPad.PaddingLeft = UDim.new(0, 6); rsPad.PaddingRight = UDim.new(0, 10)
+local rsLay = Instance.new("UIListLayout", radarScroll)
+rsLay.SortOrder = Enum.SortOrder.LayoutOrder; rsLay.Padding = UDim.new(0, 5)
+
+local RADAR_POOL_SIZE = 32
+local RadarRows = {}
+for i = 1, RADAR_POOL_SIZE do
+    local r = Instance.new("Frame", radarScroll)
+    r.LayoutOrder = i; r.Size = UDim2.new(1, 0, 0, 40); r.BackgroundColor3 = Color3.fromRGB(22, 26, 42)
+    r.BorderSizePixel = 0; r.Visible = false
+    Instance.new("UICorner", r).CornerRadius = UDim.new(0, 8)
+
+    local bar = Instance.new("Frame", r)
+    bar.AnchorPoint = Vector2.new(0, 0.5); bar.Position = UDim2.new(0, 4, 0.5, 0); bar.Size = UDim2.fromOffset(3, 22); bar.BorderSizePixel = 0
+    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+
+    local nm = Instance.new("TextLabel", r)
+    nm.Position = UDim2.fromOffset(13, 4); nm.Size = UDim2.new(1, -124, 0, 16); nm.BackgroundTransparency = 1
+    nm.Font = Enum.Font.GothamBold; nm.TextSize = 11; nm.TextXAlignment = Enum.TextXAlignment.Left; nm.TextTruncate = Enum.TextTruncate.AtEnd
+
+    local sb = Instance.new("TextLabel", r)
+    sb.Position = UDim2.fromOffset(13, 21); sb.Size = UDim2.new(1, -124, 0, 14); sb.BackgroundTransparency = 1
+    sb.Font = Enum.Font.Gotham; sb.TextSize = 10; sb.TextColor3 = Color3.fromRGB(148, 163, 184)
+    sb.TextXAlignment = Enum.TextXAlignment.Left; sb.TextTruncate = Enum.TextTruncate.AtEnd
+
+    local dst = Instance.new("TextLabel", r)
+    dst.AnchorPoint = Vector2.new(1, 0.5); dst.Position = UDim2.new(1, -66, 0.5, 0); dst.Size = UDim2.fromOffset(48, 16)
+    dst.BackgroundTransparency = 1; dst.Font = Enum.Font.GothamBold; dst.TextSize = 10
+    dst.TextColor3 = Color3.fromRGB(168, 180, 206); dst.TextXAlignment = Enum.TextXAlignment.Right
+
+    local pBtn = Instance.new("TextButton", r)
+    pBtn.AnchorPoint = Vector2.new(1, 0.5); pBtn.Position = UDim2.new(1, -6, 0.5, 0); pBtn.Size = UDim2.fromOffset(54, 24)
+    pBtn.BackgroundColor3 = Color3.fromRGB(38, 46, 74); pBtn.Font = Enum.Font.GothamBold; pBtn.TextSize = 10
+    pBtn.TextColor3 = Color3.fromRGB(226, 232, 240); pBtn.Text = "PIN"; pBtn.AutoButtonColor = false; pBtn.BorderSizePixel = 0
+    Instance.new("UICorner", pBtn).CornerRadius = UDim.new(0, 6)
+    bindSpring(pBtn, nil, 1.06, 0.92)
+
+    local rowRef = { frame = r, bar = bar, name = nm, sub = sb, dist = dst, btn = pBtn, item = nil }
+    pBtn.MouseButton1Click:Connect(function()
+        if not rowRef.item then return end
+        if PinnedTarget and PinnedTarget.key == rowRef.item.key then
+            PinnedTarget = nil
+            pinPill.Visible = false
+            pinTracer.Visible = false
+            pinArrowWrap.Visible = false
+        else
+            PinnedTarget = rowRef.item
+        end
+        if rebuildRadarList then rebuildRadarList() end
+    end)
+    RadarRows[i] = rowRef
+end
+
+rebuildRadarList = function()
+    if State.ActiveTab ~= "Radar" or not root.Visible then return end
+    local cam = workspace.CurrentCamera
+    local myPos = cam and cam.CFrame.Position or Vector3.new(0, 0, 0)
+    local lpCh = LocalPlayer.Character
+    local lpRoot = lpCh and (lpCh:FindFirstChild("HumanoidRootPart") or lpCh.PrimaryPart)
+    if lpRoot then myPos = lpRoot.Position end
+
+    local cat = State.RadarCategory
+    local filtered = {}
+    for _, it in ipairs(AllRadarItems) do
+        local okCat = (cat == "All")
+            or (cat == "HighDinos" and it.radarCat == "HighDinos")
+            or (cat == "WildDinos" and (it.radarCat == "WildDinos" or it.radarCat == "HighDinos"))
+            or (cat == it.radarCat)
+        if okCat then
+            local pos = it.staticPos or getPartOrPivotPos(it.inst)
+            if pos then
+                local dist = (pos - myPos).Magnitude
+                if dist <= State.MaxDist then
+                    table.insert(filtered, { it = it, dist = dist })
+                end
+            end
+        end
+    end
+
+    if State.RadarSort == "HighLevel" then
+        table.sort(filtered, function(a, b)
+            local la, lb = a.it.level or 0, b.it.level or 0
+            if la ~= lb then return la > lb end
+            return a.dist < b.dist
+        end)
+    else
+        table.sort(filtered, function(a, b) return a.dist < b.dist end)
+    end
+
+    local shown = math.min(#filtered, RADAR_POOL_SIZE)
+    for i = 1, shown do
+        local entry = filtered[i]
+        local it = entry.it
+        local row = RadarRows[i]
+        row.item = it
+        row.frame.Visible = true
+        row.bar.BackgroundColor3 = it.color
+        row.name.Text = it.title
+        row.name.TextColor3 = it.color
+        row.sub.Text = (it.sub ~= "") and it.sub or (it.radarCat or "Target")
+        row.dist.Text = tostring(math.floor(entry.dist)) .. "m"
+
+        local isPinned = (PinnedTarget ~= nil and PinnedTarget.key == it.key)
+        row.btn.Text = isPinned and "TRACK" or "PIN"
+        row.btn.BackgroundColor3 = isPinned and Color3.fromRGB(217, 119, 6) or Color3.fromRGB(38, 46, 74)
+        row.btn.TextColor3 = isPinned and Color3.new(1, 1, 1) or Color3.fromRGB(226, 232, 240)
+    end
+    for i = shown + 1, RADAR_POOL_SIZE do
+        RadarRows[i].frame.Visible = false
+        RadarRows[i].item = nil
+    end
+end
+
+local function setTab(tabName)
+    if activeDropdownClose then activeDropdownClose() end
+    State.ActiveTab = tabName
+    local isCtrl = (tabName == "Controls")
+    ctrlPage.Visible = isCtrl
+    radarPage.Visible = not isCtrl
+    tabCtrlBtn.TextColor3 = isCtrl and Color3.new(1, 1, 1) or Color3.fromRGB(156, 169, 192)
+    tabRadarBtn.TextColor3 = (not isCtrl) and Color3.new(1, 1, 1) or Color3.fromRGB(156, 169, 192)
+    TweenService:Create(tabPill, TweenInfo.new(0.26, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+        Position = isCtrl and UDim2.new(0, 1, 0, 0) or UDim2.new(0.5, 1, 0, 0),
+        BackgroundColor3 = isCtrl and Color3.fromRGB(16, 185, 129) or Color3.fromRGB(14, 165, 233),
+    }):Play()
+    if not isCtrl then rebuildRadarList() end
+end
+
+tabCtrlBtn.MouseButton1Click:Connect(function() setTab("Controls") end)
+tabRadarBtn.MouseButton1Click:Connect(function() setTab("Radar") end)
+
 -- Footer Hint
 local foot = Instance.new("TextLabel", root)
-foot.Position = UDim2.new(0, 12, 1, -24)
-foot.Size = UDim2.new(1, -24, 0, 16)
-foot.BackgroundTransparency = 1
-foot.Font = Enum.Font.Gotham
-foot.TextSize = 10
-foot.TextColor3 = Color3.fromRGB(115, 128, 152)
+foot.Position = UDim2.new(0, 12, 1, -22); foot.Size = UDim2.new(1, -24, 0, 16); foot.BackgroundTransparency = 1
+foot.Font = Enum.Font.Gotham; foot.TextSize = 10; foot.TextColor3 = Color3.fromRGB(115, 128, 152)
 foot.Text = "[End] Silent Hide All  |  [RShift] Toggle Menu  |  by KoYoX"
 
 -- ==========================================
@@ -1509,7 +1775,7 @@ Conns.keys = UserInputService.InputBegan:Connect(function(inp, gp)
         State.StealthHidden = not State.StealthHidden
         if State.StealthHidden then
             root.Visible = false
-            hideAllMarkers()
+            hideAllOverlays()
         else
             root.Visible = State.MenuOpen
             if State.MenuOpen then
@@ -1525,6 +1791,7 @@ Conns.keys = UserInputService.InputBegan:Connect(function(inp, gp)
             root.Visible = true
             rootScale.Scale = 0.88
             TweenService:Create(rootScale, TweenInfo.new(0.26, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+            if State.ActiveTab == "Radar" then rebuildRadarList() end
         else
             TweenService:Create(rootScale, TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.In), { Scale = 0.88 }):Play()
             task.delay(0.17, function() if not State.MenuOpen and State.Alive then root.Visible = false end end)
@@ -1533,12 +1800,15 @@ Conns.keys = UserInputService.InputBegan:Connect(function(inp, gp)
 end)
 
 -- ==========================================
--- Lightweight Periodic World Scan (0.45s) + Smooth 2D Projection
+-- Main Render Loop (0.45s Scan + Smooth 2D Projection + Compass + Alerts)
 -- ==========================================
 local scanAcc = 0.5
+local pulseClock = 0
 Conns.render = RunService.RenderStepped:Connect(function(dt)
     if not State.Alive then return end
-    if State.Fullbright or State.NoFog then
+    pulseClock = pulseClock + dt
+
+    if State.Fullbright or State.NoFogWater then
         pcall(enforceSafeVisualsFrame)
     end
 
@@ -1556,6 +1826,58 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
                 LiveSummary.wild, LiveSummary.highLv, LiveSummary.tamed, LiveSummary.drops, LiveSummary.dams
             )
             liveSubLbl.Text = string.format("Ores: %d  |  Nests: %d  |  Boss: %s", LiveSummary.ores, LiveSummary.nests, LiveSummary.boss)
+            if State.ActiveTab == "Radar" then
+                pcall(rebuildRadarList)
+            end
+        end
+
+        -- Update Taming Monitor HUD
+        local showHud = State.MasterOn and (not State.StealthHidden)
+        if showHud and State.TamingMonitor and #TamingTargets > 0 then
+            tameCard.Visible = true
+            for i = 1, 3 do
+                local t = TamingTargets[i]
+                local row = TameRows[i]
+                if t then
+                    row.frame.Visible = true
+                    row.name.Text = t.title
+                    row.dist.Text = tostring(math.floor(t.dist)) .. "m"
+                    local lowTorp = (t.maxTorp > 0 and t.torpPct < 0.25)
+                    row.info.Text = string.format(
+                        "Tame: %d%% (Eff %d%%)  |  Torp: %d/%d%s",
+                        math.floor(t.tamePct * 100), math.floor(t.effPct),
+                        math.floor(t.torp), math.floor(t.maxTorp),
+                        lowTorp and " [LOW!]" or ""
+                    )
+                    row.info.TextColor3 = lowTorp and Color3.fromRGB(251, 191, 36) or Color3.fromRGB(168, 180, 206)
+                    row.tmFill.Size = UDim2.new(t.tamePct, 0, 1, 0)
+                    row.tpFill.Size = UDim2.new(t.torpPct, 0, 1, 0)
+                    row.tpFill.BackgroundColor3 = lowTorp and Color3.fromRGB(248, 113, 113) or Color3.fromRGB(168, 85, 247)
+                else
+                    row.frame.Visible = false
+                end
+            end
+        else
+            tameCard.Visible = false
+        end
+
+        -- Update PvP Ambush Alert Banner
+        if showHud and State.PvPAlert and NearestThreat then
+            pvpBanner.Visible = true
+            pvpLbl.Text = string.format("PVP WARNING: %s (Lv.%d)  -  %dm AWAY", NearestThreat.name, NearestThreat.level, math.floor(NearestThreat.dist))
+        else
+            pvpBanner.Visible = false
+        end
+
+        -- Trigger Rare Dino Ping
+        if showHud and State.RareAlert and PendingRarePing then
+            activeRareObj = PendingRarePing
+            PendingRarePing = nil
+            rareExpireAt = os.clock() + 7.0
+            rareBanner.Visible = true
+            rareLbl.Text = string.format("RARE FOUND: %s  (%dm)", activeRareObj.title, math.floor(activeRareObj.dist))
+        elseif rareBanner.Visible and (not showHud or os.clock() > rareExpireAt) then
+            rareBanner.Visible = false
         end
     end
 
@@ -1563,11 +1885,63 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
         return
     end
 
+    if pvpBanner.Visible then
+        pvpStroke.Transparency = 0.15 + 0.55 * (0.5 + 0.5 * math.sin(pulseClock * 8))
+    end
+
     local cam = workspace.CurrentCamera
     if not cam then return end
     local camPos = cam.CFrame.Position
+    local vp = cam.ViewportSize
     local maxD = State.MaxDist
 
+    -- Update Pinned Target Compass Arrow & 2D Tracer
+    if PinnedTarget then
+        local pPos = PinnedTarget.staticPos or getPartOrPivotPos(PinnedTarget.inst)
+        if not pPos then
+            PinnedTarget = nil
+            pinPill.Visible = false
+            pinTracer.Visible = false
+            pinArrowWrap.Visible = false
+        else
+            local pDist = (pPos - camPos).Magnitude
+            pinPill.Visible = true
+            pinTxt.Text = string.format("TRACKING: %s  |  %dm", PinnedTarget.title, math.floor(pDist))
+            local pt, onScreen = cam:WorldToViewportPoint(pPos + Vector3.new(0, PinnedTarget.yOffset or 3, 0))
+            local origin = Vector2.new(vp.X * 0.5, vp.Y - 40)
+
+            if onScreen and pt.Z > 0 then
+                pinArrowWrap.Visible = false
+                local target2D = Vector2.new(pt.X, pt.Y)
+                local diff = target2D - origin
+                local len = diff.Magnitude
+                if len > 12 then
+                    pinTracer.Visible = true
+                    pinTracer.Size = UDim2.fromOffset(len, 2)
+                    pinTracer.Position = UDim2.fromOffset((origin.X + target2D.X) * 0.5, (origin.Y + target2D.Y) * 0.5)
+                    pinTracer.Rotation = math.deg(math.atan2(diff.Y, diff.X))
+                    pinTracer.BackgroundColor3 = PinnedTarget.color or Color3.fromRGB(251, 191, 36)
+                else
+                    pinTracer.Visible = false
+                end
+            else
+                pinTracer.Visible = false
+                pinArrowWrap.Visible = true
+                local rel = cam.CFrame:PointToObjectSpace(pPos)
+                local angle = math.atan2(-rel.Y, rel.X)
+                local radius = math.min(vp.X, vp.Y) * 0.36
+                local ax = vp.X * 0.5 + math.cos(angle) * radius
+                local ay = vp.Y * 0.5 + math.sin(angle) * radius
+                pinArrowWrap.Position = UDim2.fromOffset(ax, ay)
+                pinArrowWrap.Rotation = math.deg(angle) + 90
+                local col = PinnedTarget.color or Color3.fromRGB(251, 191, 36)
+                paL.BackgroundColor3 = col
+                paR.BackgroundColor3 = col
+            end
+        end
+    end
+
+    -- Project 2D ESP Markers
     local visibleBatch = {}
     for _, item in ipairs(TrackedItems) do
         local pos = item.staticPos or getPartOrPivotPos(item.inst)
@@ -1576,12 +1950,13 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
             if dist <= maxD then
                 local screenPt, onScreen = cam:WorldToViewportPoint(pos + Vector3.new(0, item.yOffset or 3, 0))
                 if onScreen and screenPt.Z > 0 then
+                    local isPin = (PinnedTarget ~= nil and PinnedTarget.key == item.key)
                     table.insert(visibleBatch, {
                         item = item,
                         x = screenPt.X,
                         y = screenPt.Y,
                         dist = dist,
-                        score = (item.priority or 1) * 10000 - dist,
+                        score = (isPin and 100000 or ((item.priority or 1) * 10000)) - dist,
                     })
                 end
             end

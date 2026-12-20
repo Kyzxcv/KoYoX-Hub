@@ -142,11 +142,11 @@
                       "remote":  "games/PrimalEvolved/build.txt"
                   },
                   {
-                      "size":  68876,
+                      "size":  95082,
                       "localPath":  "PrimalEvolved/loader.lua",
                       "remote":  "games/PrimalEvolved/loader.lua"
                   }
               ],
-    "version":  "v20261220-144354",
+    "version":  "v20261220-145837",
     "repo":  "Kyzxcv/KoYoX-Hub"
 }
