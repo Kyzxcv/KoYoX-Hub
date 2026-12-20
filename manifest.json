@@ -1,0 +1,142 @@
+{
+    "branch":  "main",
+    "files":  [
+                  {
+                      "size":  30880,
+                      "localPath":  "Hub.lua",
+                      "remote":  "Hub.lua"
+                  },
+                  {
+                      "size":  317962,
+                      "localPath":  "koyox_logo.png",
+                      "remote":  "koyox_logo.png"
+                  },
+                  {
+                      "size":  74753,
+                      "localPath":  "Extras/ESP_Universal.lua",
+                      "remote":  "Extras__ESP_Universal.lua"
+                  },
+                  {
+                      "size":  68376,
+                      "localPath":  "Extras/KoYoX_AI.lua",
+                      "remote":  "Extras__KoYoX_AI.lua"
+                  },
+                  {
+                      "size":  61921,
+                      "localPath":  "StandupRight/01_core.lua",
+                      "remote":  "StandupRight__01_core.lua"
+                  },
+                  {
+                      "size":  55703,
+                      "localPath":  "StandupRight/02_ui_base.lua",
+                      "remote":  "StandupRight__02_ui_base.lua"
+                  },
+                  {
+                      "size":  106818,
+                      "localPath":  "StandupRight/03_tabs_main.lua",
+                      "remote":  "StandupRight__03_tabs_main.lua"
+                  },
+                  {
+                      "size":  101976,
+                      "localPath":  "StandupRight/04_tabs_features.lua",
+                      "remote":  "StandupRight__04_tabs_features.lua"
+                  },
+                  {
+                      "size":  88119,
+                      "localPath":  "StandupRight/05_tabs_misc.lua",
+                      "remote":  "StandupRight__05_tabs_misc.lua"
+                  },
+                  {
+                      "size":  199475,
+                      "localPath":  "StandupRight/06_combat.lua",
+                      "remote":  "StandupRight__06_combat.lua"
+                  },
+                  {
+                      "size":  2,
+                      "localPath":  "StandupRight/build.txt",
+                      "remote":  "StandupRight__build.txt"
+                  },
+                  {
+                      "size":  11661,
+                      "localPath":  "StandupRight/loader.lua",
+                      "remote":  "StandupRight__loader.lua"
+                  },
+                  {
+                      "size":  31661,
+                      "localPath":  "ShinobiOrigins/01_core.lua",
+                      "remote":  "ShinobiOrigins__01_core.lua"
+                  },
+                  {
+                      "size":  47074,
+                      "localPath":  "ShinobiOrigins/02_farm.lua",
+                      "remote":  "ShinobiOrigins__02_farm.lua"
+                  },
+                  {
+                      "size":  71564,
+                      "localPath":  "ShinobiOrigins/03_ui.lua",
+                      "remote":  "ShinobiOrigins__03_ui.lua"
+                  },
+                  {
+                      "size":  2,
+                      "localPath":  "ShinobiOrigins/build.txt",
+                      "remote":  "ShinobiOrigins__build.txt"
+                  },
+                  {
+                      "size":  11941,
+                      "localPath":  "ShinobiOrigins/loader.lua",
+                      "remote":  "ShinobiOrigins__loader.lua"
+                  },
+                  {
+                      "size":  20123,
+                      "localPath":  "BizarreStandForge/01_core.lua",
+                      "remote":  "BizarreStandForge__01_core.lua"
+                  },
+                  {
+                      "size":  56091,
+                      "localPath":  "BizarreStandForge/02_features.lua",
+                      "remote":  "BizarreStandForge__02_features.lua"
+                  },
+                  {
+                      "size":  65969,
+                      "localPath":  "BizarreStandForge/03_ui.lua",
+                      "remote":  "BizarreStandForge__03_ui.lua"
+                  },
+                  {
+                      "size":  1,
+                      "localPath":  "BizarreStandForge/build.txt",
+                      "remote":  "BizarreStandForge__build.txt"
+                  },
+                  {
+                      "size":  11268,
+                      "localPath":  "BizarreStandForge/loader.lua",
+                      "remote":  "BizarreStandForge__loader.lua"
+                  },
+                  {
+                      "size":  22378,
+                      "localPath":  "SuperheroMultiverse/01_core.lua",
+                      "remote":  "SuperheroMultiverse__01_core.lua"
+                  },
+                  {
+                      "size":  42621,
+                      "localPath":  "SuperheroMultiverse/02_features.lua",
+                      "remote":  "SuperheroMultiverse__02_features.lua"
+                  },
+                  {
+                      "size":  51754,
+                      "localPath":  "SuperheroMultiverse/03_ui.lua",
+                      "remote":  "SuperheroMultiverse__03_ui.lua"
+                  },
+                  {
+                      "size":  1,
+                      "localPath":  "SuperheroMultiverse/build.txt",
+                      "remote":  "SuperheroMultiverse__build.txt"
+                  },
+                  {
+                      "size":  11364,
+                      "localPath":  "SuperheroMultiverse/loader.lua",
+                      "remote":  "SuperheroMultiverse__loader.lua"
+                  }
+              ],
+    "version":  "v20261220-140615",
+    "repo":  "Kyzxcv/KoYoX-Hub"
+}
