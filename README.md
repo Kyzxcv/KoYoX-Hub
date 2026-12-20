@@ -1,10 +1,21 @@
 # KoYoX Hub
 
-Run in any Roblox Executor (auto-updates automatically):
+Universal Roblox Script Hub with Cloud Auto-Updater, Visual Map Launcher, Tactical ESP Universal, and KoYoX AI Companion.
+
+## Quick Run (Auto-Updates Automatically)
 
 ```lua
 loadstring(game:HttpGet("https://raw.githubusercontent.com/Kyzxcv/KoYoX-Hub/main/Load.lua"))()
 ```
 
-- **Version:** v20261220-141327
-- **Included:** Visual Hub Launcher, ESP Universal v4.0 ([End]), KoYoX AI Companion ([F6]), Stand Upright, Shinobi Origins, Bizarre Stand Forge, Superhero Multiverse
+## Included Modules ($ver)
+
+| Category | Module | Hotkey / Notes |
+| --- | --- | --- |
+| **Launcher** | Hub.lua | Auto-detects current map · [Esc] Close |
+| **Universal Tool** | 	ools/ESP_Universal.lua | Smart Auto-Role, Multi-Team, Radar, Skeleton, VisCheck · [End] Silent Toggle |
+| **Universal Tool** | 	ools/KoYoX_AI.lua | In-Game Gemini AI Companion (bring your own key in Gear settings) · [F6] Hide |
+| **Game Script** | games/StandupRight | Auto Farm, Raid, Boss, Auto Roll |
+| **Game Script** | games/ShinobiOrigins | Auto Quest/Farm, Smart Spacing, Silent Aim, Auto Spin |
+| **Game Script** | games/BizarreStandForge | Auto Farm, Stage Warp, Auto Forge, Auto Roll |
+| **Game Script** | games/SuperheroMultiverse | Auto Farm, Quest, Power Roll |
