@@ -89,6 +89,18 @@ local GAMES = {
         shutdownKey = "__SM_SHUTDOWN",
         accent = Color3.fromRGB(244, 63, 94),
     },
+    {
+        id = "PrimalEvolved",
+        name = "PRIMAL: Evolved Clover",
+        subtitle = "100% Safe Read-Only Dino ESP · Torpor · Nests · Drops",
+        loaders = { "KoYoX/PrimalEvolved/loader.lua", "PrimalEvolved/loader.lua" },
+        thumbPlaceId = 125045292314887,
+        placeIds = { [125045292314887] = true },
+        gameIds  = { [10775092853] = true },
+        keywords = { "primal", "evolved clover" },
+        shutdownKey = "__KOYOX_PRIMAL_SHUTDOWN",
+        accent = Color3.fromRGB(251, 146, 60),
+    },
 }
 
 local function getCurrentGameName()

@@ -19,3 +19,4 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/Kyzxcv/KoYoX-Hub/main
 | **Game Script** | games/ShinobiOrigins | Auto Quest/Farm, Smart Spacing, Silent Aim, Auto Spin |
 | **Game Script** | games/BizarreStandForge | Auto Farm, Stage Warp, Auto Forge, Auto Roll |
 | **Game Script** | games/SuperheroMultiverse | Auto Farm, Quest, Power Roll |
+| **Game Script** | games/PrimalEvolved | 100% Safe Read-Only Dino ESP, Torpor Bar, Supply Drops, Wyvern Nests, Beaver Dams, Bosses ([End] Stealth) |
