@@ -12,9 +12,9 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/Kyzxcv/KoYoX-Hub/main
 
 | Category | Module | Hotkey / Notes |
 | --- | --- | --- |
-| **Launcher** | Hub.lua | Auto-detects current map · [Esc] Close |
-| **Universal Tool** | 	ools/ESP_Universal.lua | Smart Auto-Role, Multi-Team, Radar, Skeleton, VisCheck · [End] Silent Toggle |
-| **Universal Tool** | 	ools/KoYoX_AI.lua | In-Game Gemini AI Companion (bring your own key in Gear settings) · [F6] Hide |
+| **Launcher** | Hub.lua | Auto-detects current map ยท [Esc] Close |
+| **Universal Tool** | 	ools/ESP_Universal.lua | Smart Auto-Role, Multi-Team, Radar, Skeleton, VisCheck ยท [End] Silent Toggle |
+| **Universal Tool** | 	ools/KoYoX_AI.lua | In-Game Gemini AI Companion (bring your own key in Gear settings) ยท [F6] Hide |
 | **Game Script** | games/StandupRight | Auto Farm, Raid, Boss, Auto Roll |
 | **Game Script** | games/ShinobiOrigins | Auto Quest/Farm, Smart Spacing, Silent Aim, Auto Spin |
 | **Game Script** | games/BizarreStandForge | Auto Farm, Stage Warp, Auto Forge, Auto Roll |

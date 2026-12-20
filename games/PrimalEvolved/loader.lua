@@ -46,6 +46,8 @@ local State = {
     ShowEggs       = true,
     ShowDams       = true,
     ShowBosses     = true,
+    ShowOres       = true,     -- Metal, Crystal, Obsidian, Oil, Pearls, Rare Flora
+    OreFilter      = "RareOres", -- "RareOres" | "Metal" | "Crystal" | "OilObsidian" | "WithFlint" | "RareFlora"
     ShowContainers = false,    -- off by default to keep screen clean
 
     -- Distance & Visuals (Safe client-side)
@@ -69,6 +71,8 @@ local function saveCfg()
             ShowEggs = State.ShowEggs,
             ShowDams = State.ShowDams,
             ShowBosses = State.ShowBosses,
+            ShowOres = State.ShowOres,
+            OreFilter = State.OreFilter,
             ShowContainers = State.ShowContainers,
             MaxDist = State.MaxDist,
             Fullbright = State.Fullbright,
@@ -97,6 +101,7 @@ end
 local OrigLight = {
     Brightness = Lighting.Brightness,
     ClockTime  = Lighting.ClockTime,
+    Exposure   = Lighting.ExposureCompensation,
     FogEnd     = Lighting.FogEnd,
     FogStart   = Lighting.FogStart,
     Ambient    = Lighting.Ambient,
@@ -104,50 +109,167 @@ local OrigLight = {
     GlobalShadows  = Lighting.GlobalShadows,
 }
 local OrigAtmo = {}
+local OrigGrade = nil
 for _, ch in ipairs(Lighting:GetChildren()) do
     if ch:IsA("Atmosphere") then
-        OrigAtmo[ch] = { Density = ch.Density, Haze = ch.Haze }
+        OrigAtmo[ch] = { Density = ch.Density, Haze = ch.Haze, Glare = ch.Glare }
+    elseif ch:IsA("ColorCorrectionEffect") and ch.Name == "BW_Grade" then
+        OrigGrade = { inst = ch, Brightness = ch.Brightness }
     end
 end
 
-local function applySafeVisuals()
+local wasFbActive = false
+local wasFogActive = false
+local inLightGuard = false
+
+local function enforceSafeVisualsFrame()
+    if inLightGuard then return end
+    inLightGuard = true
     local active = State.Alive and State.MasterOn and (not State.StealthHidden)
-    if active and State.Fullbright then
-        Lighting.Brightness = 2.4
-        Lighting.Ambient = Color3.fromRGB(165, 168, 178)
-        Lighting.OutdoorAmbient = Color3.fromRGB(165, 168, 178)
-        Lighting.GlobalShadows = false
-    else
+    local fbNow = active and State.Fullbright
+    local fogNow = active and State.NoFog
+
+    if fbNow then
+        wasFbActive = true
+        -- Never fight ClockTime (PRIMAL rewrites ClockTime every tick -> causes sky flicker!)
+        if Lighting.Brightness ~= 2.4 then Lighting.Brightness = 2.4 end
+        if Lighting.ExposureCompensation ~= 0.55 then Lighting.ExposureCompensation = 0.55 end
+        local amb = Color3.fromRGB(195, 200, 210)
+        if Lighting.Ambient ~= amb then Lighting.Ambient = amb end
+        if Lighting.OutdoorAmbient ~= amb then Lighting.OutdoorAmbient = amb end
+        if Lighting.GlobalShadows ~= false then Lighting.GlobalShadows = false end
+        if OrigGrade and OrigGrade.inst and OrigGrade.inst.Parent then
+            if OrigGrade.inst.Brightness ~= 0.10 then OrigGrade.inst.Brightness = 0.10 end
+        end
+    elseif wasFbActive then
+        wasFbActive = false
         Lighting.Brightness = OrigLight.Brightness
+        Lighting.ExposureCompensation = OrigLight.Exposure
         Lighting.Ambient = OrigLight.Ambient
         Lighting.OutdoorAmbient = OrigLight.OutdoorAmbient
         Lighting.GlobalShadows = OrigLight.GlobalShadows
+        if OrigGrade and OrigGrade.inst and OrigGrade.inst.Parent then
+            OrigGrade.inst.Brightness = OrigGrade.Brightness
+        end
     end
 
-    if active and State.NoFog then
-        Lighting.FogStart = 1e5
-        Lighting.FogEnd = 1e6
-        for atmo, _ in pairs(OrigAtmo) do
-            if atmo and atmo.Parent then
-                pcall(function() atmo.Density = 0; atmo.Haze = 0 end)
+    if fogNow then
+        wasFogActive = true
+        if Lighting.FogStart ~= 1e5 then Lighting.FogStart = 1e5 end
+        if Lighting.FogEnd ~= 1e6 then Lighting.FogEnd = 1e6 end
+        for _, ch in ipairs(Lighting:GetChildren()) do
+            if ch:IsA("Atmosphere") then
+                if not OrigAtmo[ch] then
+                    OrigAtmo[ch] = { Density = ch.Density, Haze = ch.Haze, Glare = ch.Glare }
+                end
+                if ch.Density ~= 0 then ch.Density = 0 end
+                if ch.Haze ~= 0 then ch.Haze = 0 end
+                if ch.Glare ~= 0 then ch.Glare = 0 end
             end
         end
-    else
+    elseif wasFogActive then
+        wasFogActive = false
         Lighting.FogStart = OrigLight.FogStart
         Lighting.FogEnd = OrigLight.FogEnd
         for atmo, orig in pairs(OrigAtmo) do
             if atmo and atmo.Parent then
-                pcall(function() atmo.Density = orig.Density; atmo.Haze = orig.Haze end)
+                pcall(function() atmo.Density = orig.Density; atmo.Haze = orig.Haze; atmo.Glare = orig.Glare end)
             end
         end
     end
+    inLightGuard = false
+end
+
+local function applySafeVisuals()
+    enforceSafeVisualsFrame()
 end
 
 -- ==========================================
 -- Safe Read-Only World Scanner (Zero Workspace Edits!)
 -- ==========================================
 local TrackedItems = {} -- refreshed every 0.45s: { posFn, label, sub, color, priority, torporPct, kind }
-local LiveSummary = { wild = 0, highLv = 0, tamed = 0, drops = 0, nests = 0, dams = 0, boss = "None" }
+local LiveSummary = { wild = 0, highLv = 0, tamed = 0, drops = 0, nests = 0, dams = 0, ores = 0, boss = "None" }
+
+-- Lightweight cached ore/rare node list (refreshed every 1.5s to stay 0 FPS impact)
+local CachedOreNodes = {}
+local lastOreScan = 0
+
+local function formatSpecies(raw)
+    local s = tostring(raw or "Creature")
+    s = s:gsub("_", " ")
+    return (s:gsub("(%a)([%w']*)", function(a, b) return a:upper() .. b:lower() end))
+end
+
+local function classifyResourceNode(inst)
+    local nt = tostring(inst:GetAttribute("NodeType") or inst.Name or "")
+    local low = nt:lower()
+    if low:find("metal", 1, true) or low:find("iron", 1, true) then
+        local rich = low:find("rich", 1, true) ~= nil
+        return rich and "RICH METAL" or "METAL ORE", "Metal", Color3.fromRGB(251, 191, 36), 5
+    elseif low:find("crystal", 1, true) or low:find("gem", 1, true) then
+        return "CRYSTAL", "Crystal", Color3.fromRGB(103, 232, 249), 5
+    elseif low:find("obsidian", 1, true) then
+        return "OBSIDIAN", "OilObsidian", Color3.fromRGB(192, 132, 252), 5
+    elseif low:find("oil", 1, true) then
+        return "OIL NODE", "OilObsidian", Color3.fromRGB(251, 146, 60), 5
+    elseif low:find("pearl", 1, true) or low:find("silica", 1, true) then
+        return "PEARLS", "Crystal", Color3.fromRGB(244, 114, 182), 5
+    elseif low:find("sulfur", 1, true) or low:find("salt", 1, true) then
+        return formatSpecies(nt):upper(), "RareOres", Color3.fromRGB(250, 204, 21), 4
+    elseif low:find("flint", 1, true) then
+        return "FLINT ROCK", "Flint", Color3.fromRGB(203, 213, 225), 2
+    elseif low:find("raremushroom", 1, true) or low:find("rare_mushroom", 1, true) then
+        return "RARE MUSHROOM", "RareFlora", Color3.fromRGB(167, 139, 250), 4
+    elseif low:find("rareflower", 1, true) or low:find("rare_flower", 1, true) then
+        return "RARE FLOWER", "RareFlora", Color3.fromRGB(244, 114, 182), 4
+    elseif low:find("sapburl", 1, true) or low:find("sap", 1, true) then
+        return "SAP BURL", "RareFlora", Color3.fromRGB(251, 191, 36), 4
+    end
+    return nil
+end
+
+local function refreshOreCache()
+    local rn = workspace:FindFirstChild("ResourceNodes")
+    if not rn then CachedOreNodes = {}; return end
+    local found = {}
+    for _, sub in ipairs(rn:GetChildren()) do
+        if sub.Name ~= "TreeSolid" then
+            for _, d in ipairs(sub:GetDescendants()) do
+                if d:IsA("Model") or (d:IsA("BasePart") and d.Parent == sub) then
+                    local title, cat, col, prio = classifyResourceNode(d)
+                    if title then
+                        table.insert(found, {
+                            inst = d,
+                            title = title,
+                            cat = cat,
+                            color = col,
+                            priority = prio,
+                        })
+                    end
+                end
+            end
+        end
+    end
+    CachedOreNodes = found
+end
+
+local function orePassesFilter(cat)
+    local f = State.OreFilter
+    if f == "RareOres" then
+        return cat == "Metal" or cat == "Crystal" or cat == "OilObsidian" or cat == "RareOres"
+    elseif f == "Metal" then
+        return cat == "Metal"
+    elseif f == "Crystal" then
+        return cat == "Crystal"
+    elseif f == "OilObsidian" then
+        return cat == "OilObsidian"
+    elseif f == "WithFlint" then
+        return cat == "Metal" or cat == "Crystal" or cat == "OilObsidian" or cat == "RareOres" or cat == "Flint"
+    elseif f == "RareFlora" then
+        return cat == "RareFlora"
+    end
+    return true
+end
 
 local function getPartOrPivotPos(inst)
     if not inst or not inst.Parent then return nil end
@@ -161,17 +283,18 @@ local function getPartOrPivotPos(inst)
     return nil
 end
 
-local function formatSpecies(raw)
-    local s = tostring(raw or "Creature")
-    s = s:gsub("_", " ")
-    return (s:gsub("(%a)([%w']*)", function(a, b) return a:upper() .. b:lower() end))
-end
-
 local function refreshWorldCache()
     local list = {}
-    local wildN, highN, tamedN, dropN, nestN, damN = 0, 0, 0, 0, 0, 0
+    local wildN, highN, tamedN, dropN, nestN, damN, oreN = 0, 0, 0, 0, 0, 0, 0
     local bossText = "None"
     local filterLower = (State.SpeciesFilter or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+
+    -- Refresh ore node cache every 1.5s
+    local nowT = os.clock()
+    if (nowT - lastOreScan) >= 1.5 then
+        lastOreScan = nowT
+        pcall(refreshOreCache)
+    end
 
     -- 1. Creatures (workspace.BadWaveCreatures)
     local crFolder = workspace:FindFirstChild("BadWaveCreatures")
@@ -372,6 +495,32 @@ local function refreshWorldCache()
         end
     end
 
+    -- 7b. Ores & Rare Resources (from lightweight CachedOreNodes)
+    for _, node in ipairs(CachedOreNodes) do
+        local inst = node.inst
+        if inst and inst.Parent then
+            local aliveAttr = inst:GetAttribute("Alive")
+            if aliveAttr ~= false then
+                if node.cat == "Metal" or node.cat == "Crystal" or node.cat == "OilObsidian" or node.cat == "RareOres" then
+                    oreN = oreN + 1
+                end
+                if State.ShowOres and orePassesFilter(node.cat) then
+                    local hp = tonumber(inst:GetAttribute("Health"))
+                    local mhp = tonumber(inst:GetAttribute("MaxHealth"))
+                    local subTxt = (hp and mhp and mhp > 0) and string.format("%d/%d", math.floor(hp), math.floor(mhp)) or "Ore"
+                    table.insert(list, {
+                        inst = inst,
+                        yOffset = 2.6,
+                        title = node.title,
+                        sub = subTxt,
+                        color = node.color,
+                        priority = node.priority,
+                    })
+                end
+            end
+        end
+    end
+
     -- 8. Live Bosses (SandWormState & LavaGolemState)
     local bw = ReplicatedStorage:FindFirstChild("BadWave")
     if bw then
@@ -416,6 +565,7 @@ local function refreshWorldCache()
     LiveSummary.drops = dropN
     LiveSummary.nests = nestN
     LiveSummary.dams = damN
+    LiveSummary.ores = oreN
     LiveSummary.boss = bossText
 end
 
@@ -555,10 +705,21 @@ local function bindSpring(btn, scObj, hS, pS)
     return sc
 end
 
+-- Instant zero-flicker Lighting guard (snaps back before frame draws, never touches ClockTime)
+Conns.lightChanged = Lighting.Changed:Connect(function(prop)
+    if inLightGuard or not State.Alive then return end
+    if prop == "Brightness" or prop == "Ambient" or prop == "OutdoorAmbient"
+        or prop == "ExposureCompensation" or prop == "GlobalShadows"
+        or prop == "FogStart" or prop == "FogEnd" then
+        pcall(enforceSafeVisualsFrame)
+    end
+end)
+
 local function shutdown(instant)
     if closing then return end
     closing = true
     State.Alive = false
+    pcall(function() RunService:UnbindFromRenderStep("KoYoX_PrimalSafeVisuals") end)
     applySafeVisuals()
     hideAllMarkers()
     local function clean()
@@ -574,7 +735,7 @@ local function shutdown(instant)
 end
 if env then env.__KOYOX_PRIMAL_SHUTDOWN = shutdown end
 
-local WIN_W, WIN_H = 446, 502
+local WIN_W, WIN_H = 446, 540
 root = Instance.new("Frame", sg)
 root.Name = "PrimalScoutWindow"
 root.Size = UDim2.fromOffset(WIN_W, WIN_H)
@@ -937,10 +1098,135 @@ do
     syncDd()
 end
 
+-- Second Filter Row: Animated Ore Filter Dropdown (Pure-Vector Chevron)
+local oreFilterRow = Instance.new("Frame", root)
+oreFilterRow.Position = UDim2.fromOffset(12, 142)
+oreFilterRow.Size = UDim2.new(1, -24, 0, 30)
+oreFilterRow.BackgroundTransparency = 1
+oreFilterRow.ZIndex = 28
+
+do
+    local odOpen = false
+    local oreOpts = {
+        { value = "RareOres",    label = "Ores: All Rare (Metal / Crystal / Oil / Obsidian)" },
+        { value = "Metal",       label = "Ores: Metal / Rich Metal Only" },
+        { value = "Crystal",     label = "Ores: Crystal / Pearls / Gems Only" },
+        { value = "OilObsidian", label = "Ores: Oil & Obsidian Only" },
+        { value = "WithFlint",   label = "Ores: All Ores + Flint Rocks" },
+        { value = "RareFlora",   label = "Rare Flora: Mushrooms / Flowers / Sap" },
+    }
+
+    local odBtn = Instance.new("TextButton", oreFilterRow)
+    odBtn.Size = UDim2.new(1, 0, 1, 0)
+    odBtn.BackgroundColor3 = Color3.fromRGB(24, 29, 46)
+    odBtn.AutoButtonColor = false
+    odBtn.BorderSizePixel = 0
+    odBtn.Text = ""
+    odBtn.ZIndex = 29
+    Instance.new("UICorner", odBtn).CornerRadius = UDim.new(0, 8)
+    local odStroke = Instance.new("UIStroke", odBtn)
+    odStroke.Color = Color3.fromRGB(103, 232, 249)
+    odStroke.Transparency = 0.55
+    bindSpring(odBtn, nil, 1.02, 0.97)
+
+    local odLbl = Instance.new("TextLabel", odBtn)
+    odLbl.Position = UDim2.fromOffset(10, 0)
+    odLbl.Size = UDim2.new(1, -30, 1, 0)
+    odLbl.BackgroundTransparency = 1
+    odLbl.Font = Enum.Font.GothamBold
+    odLbl.TextSize = 11
+    odLbl.TextColor3 = Color3.fromRGB(103, 232, 249)
+    odLbl.TextXAlignment = Enum.TextXAlignment.Left
+    odLbl.TextTruncate = Enum.TextTruncate.AtEnd
+    odLbl.ZIndex = 30
+
+    local oChev = Instance.new("Frame", odBtn)
+    oChev.AnchorPoint = Vector2.new(1, 0.5); oChev.Position = UDim2.new(1, -9, 0.5, 0); oChev.Size = UDim2.fromOffset(14, 14)
+    oChev.BackgroundTransparency = 1; oChev.ZIndex = 30
+    local ocL = Instance.new("Frame", oChev)
+    ocL.AnchorPoint = Vector2.new(0.5, 0.5); ocL.Position = UDim2.new(0.5, -2.5, 0.5, 0); ocL.Size = UDim2.fromOffset(7, 2); ocL.Rotation = 45
+    ocL.BackgroundColor3 = Color3.fromRGB(103, 232, 249); ocL.BorderSizePixel = 0; ocL.ZIndex = 31; Instance.new("UICorner", ocL).CornerRadius = UDim.new(1, 0)
+    local ocR = Instance.new("Frame", oChev)
+    ocR.AnchorPoint = Vector2.new(0.5, 0.5); ocR.Position = UDim2.new(0.5, 2.5, 0.5, 0); ocR.Size = UDim2.fromOffset(7, 2); ocR.Rotation = -45
+    ocR.BackgroundColor3 = Color3.fromRGB(103, 232, 249); ocR.BorderSizePixel = 0; ocR.ZIndex = 31; Instance.new("UICorner", ocR).CornerRadius = UDim.new(1, 0)
+
+    local oFullH = (#oreOpts * 28) + 8
+    local odMenu = Instance.new("Frame", oreFilterRow)
+    odMenu.Position = UDim2.new(0, 0, 1, 5); odMenu.Size = UDim2.new(1, 0, 0, 0)
+    odMenu.BackgroundColor3 = Color3.fromRGB(16, 19, 34); odMenu.BorderSizePixel = 0
+    odMenu.ClipsDescendants = true; odMenu.Visible = false; odMenu.ZIndex = 48
+    Instance.new("UICorner", odMenu).CornerRadius = UDim.new(0, 8)
+    local omS = Instance.new("UIStroke", odMenu); omS.Color = Color3.fromRGB(103, 232, 249); omS.Transparency = 0.35
+    local omP = Instance.new("UIPadding", odMenu)
+    omP.PaddingTop = UDim.new(0, 4); omP.PaddingBottom = UDim.new(0, 4); omP.PaddingLeft = UDim.new(0, 4); omP.PaddingRight = UDim.new(0, 4)
+    local omL = Instance.new("UIListLayout", odMenu); omL.SortOrder = Enum.SortOrder.LayoutOrder; omL.Padding = UDim.new(0, 2)
+
+    local oRefs = {}
+    local function syncOd()
+        for _, opt in ipairs(oreOpts) do
+            if opt.value == State.OreFilter then odLbl.Text = opt.label; break end
+        end
+        for _, it in ipairs(oRefs) do
+            local sel = (it.v == State.OreFilter)
+            it.pill.Visible = sel
+            it.txt.TextColor3 = sel and Color3.fromRGB(103, 232, 249) or Color3.fromRGB(226, 232, 240)
+            it.btn.BackgroundTransparency = sel and 0.15 or 1
+        end
+    end
+
+    local function closeOd()
+        if not odOpen then return end
+        odOpen = false
+        TweenService:Create(oChev, TweenInfo.new(0.20, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Rotation = 0 }):Play()
+        TweenService:Create(odMenu, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.In), { Size = UDim2.new(1, 0, 0, 0) }):Play()
+        task.delay(0.19, function() if not odOpen and State.Alive then odMenu.Visible = false end end)
+    end
+
+    odBtn.MouseButton1Click:Connect(function()
+        if odOpen then closeOd(); return end
+        odOpen = true
+        odMenu.Visible = true
+        odMenu.Size = UDim2.new(1, 0, 0, 0)
+        TweenService:Create(oChev, TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Rotation = 180 }):Play()
+        TweenService:Create(odMenu, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = UDim2.new(1, 0, 0, oFullH) }):Play()
+    end)
+
+    for idx, opt in ipairs(oreOpts) do
+        local ob = Instance.new("TextButton", odMenu)
+        ob.LayoutOrder = idx; ob.Size = UDim2.new(1, 0, 0, 26)
+        ob.BackgroundColor3 = Color3.fromRGB(36, 44, 72); ob.BackgroundTransparency = 1
+        ob.AutoButtonColor = false; ob.BorderSizePixel = 0; ob.Text = ""; ob.ZIndex = 49
+        Instance.new("UICorner", ob).CornerRadius = UDim.new(0, 6)
+
+        local pill = Instance.new("Frame", ob)
+        pill.AnchorPoint = Vector2.new(0, 0.5); pill.Position = UDim2.new(0, 3, 0.5, 0); pill.Size = UDim2.fromOffset(3, 14)
+        pill.BackgroundColor3 = Color3.fromRGB(103, 232, 249); pill.BorderSizePixel = 0; pill.Visible = false; pill.ZIndex = 50
+        Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
+
+        local ot = Instance.new("TextLabel", ob)
+        ot.Position = UDim2.fromOffset(10, 0); ot.Size = UDim2.new(1, -14, 1, 0); ot.BackgroundTransparency = 1
+        ot.Font = Enum.Font.GothamSemibold; ot.TextSize = 11; ot.TextXAlignment = Enum.TextXAlignment.Left; ot.Text = opt.label; ot.ZIndex = 50
+
+        ob.MouseEnter:Connect(function() TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundTransparency = 0.1 }):Play() end)
+        ob.MouseLeave:Connect(function()
+            local sel = (opt.value == State.OreFilter)
+            TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundTransparency = sel and 0.15 or 1 }):Play()
+        end)
+        ob.MouseButton1Click:Connect(function()
+            State.OreFilter = opt.value
+            syncOd()
+            saveCfg()
+            closeOd()
+        end)
+        table.insert(oRefs, { v = opt.value, btn = ob, txt = ot, pill = pill })
+    end
+    syncOd()
+end
+
 -- Two-Column Toggles Panel
 local leftCol = Instance.new("Frame", root)
-leftCol.Position = UDim2.fromOffset(12, 144)
-leftCol.Size = UDim2.new(0.5, -16, 0, 272)
+leftCol.Position = UDim2.fromOffset(12, 180)
+leftCol.Size = UDim2.new(0.5, -16, 0, 274)
 leftCol.BackgroundColor3 = Color3.fromRGB(15, 18, 30)
 leftCol.BorderSizePixel = 0
 Instance.new("UICorner", leftCol).CornerRadius = UDim.new(0, 10)
@@ -950,8 +1236,8 @@ local lcLay = Instance.new("UIListLayout", leftCol)
 lcLay.SortOrder = Enum.SortOrder.LayoutOrder; lcLay.Padding = UDim.new(0, 6)
 
 local rightCol = Instance.new("Frame", root)
-rightCol.Position = UDim2.new(0.5, 4, 0, 144)
-rightCol.Size = UDim2.new(0.5, -16, 0, 272)
+rightCol.Position = UDim2.new(0.5, 4, 0, 180)
+rightCol.Size = UDim2.new(0.5, -16, 0, 274)
 rightCol.BackgroundColor3 = Color3.fromRGB(15, 18, 30)
 rightCol.BorderSizePixel = 0
 Instance.new("UICorner", rightCol).CornerRadius = UDim.new(0, 10)
@@ -1044,13 +1330,13 @@ addToggle(leftCol, "Players (PvP)",   "ShowPlayers",  Color3.fromRGB(248, 113, 1
 addToggle(leftCol, "Sleepers",        "ShowSleepers", Color3.fromRGB(251, 113, 133))
 addToggle(leftCol, "Bosses / Worms",  "ShowBosses",   Color3.fromRGB(244, 63, 94))
 
-addSectionHeader(rightCol, "WORLD LOOT & VISUALS")
-addToggle(rightCol, "Supply Drops",    "ShowDrops",      Color3.fromRGB(56, 189, 248))
-addToggle(rightCol, "Wyvern Nests",    "ShowNests",      Color3.fromRGB(232, 121, 249))
-addToggle(rightCol, "Wild Eggs",       "ShowEggs",       Color3.fromRGB(250, 204, 21))
-addToggle(rightCol, "Beaver Dams",     "ShowDams",       Color3.fromRGB(45, 212, 191))
-addToggle(rightCol, "Fullbright",      "Fullbright",     Color3.fromRGB(250, 204, 21), applySafeVisuals)
-addToggle(rightCol, "Clear Fog",       "NoFog",          Color3.fromRGB(125, 211, 252), applySafeVisuals)
+addSectionHeader(rightCol, "ORES, LOOT & VISUALS")
+addToggle(rightCol, "Ores & Rare Nodes", "ShowOres",       Color3.fromRGB(103, 232, 249))
+addToggle(rightCol, "Supply Drops",      "ShowDrops",      Color3.fromRGB(56, 189, 248))
+addToggle(rightCol, "Wyvern Nests/Eggs", "ShowNests",      Color3.fromRGB(232, 121, 249), function(v) State.ShowEggs = v end)
+addToggle(rightCol, "Beaver Dams",       "ShowDams",       Color3.fromRGB(45, 212, 191))
+addToggle(rightCol, "Fullbright",        "Fullbright",     Color3.fromRGB(250, 204, 21), applySafeVisuals)
+addToggle(rightCol, "Clear Fog",         "NoFog",          Color3.fromRGB(125, 211, 252), applySafeVisuals)
 
 -- Max Render Distance Slider
 local distCard = Instance.new("Frame", root)
@@ -1165,6 +1451,9 @@ end)
 local scanAcc = 0.5
 Conns.render = RunService.RenderStepped:Connect(function(dt)
     if not State.Alive then return end
+    if State.Fullbright or State.NoFog then
+        pcall(enforceSafeVisualsFrame)
+    end
 
     if root.Visible then
         stripeGrad.Offset = Vector2.new(((stripeGrad.Offset.X + dt * 0.42 + 1) % 2) - 1, 0)
@@ -1179,7 +1468,7 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
                 "Wild: %d (Lv100+: %d)  |  Tamed: %d  |  Drops: %d  |  Dams: %d",
                 LiveSummary.wild, LiveSummary.highLv, LiveSummary.tamed, LiveSummary.drops, LiveSummary.dams
             )
-            liveSubLbl.Text = string.format("Nests: %d  |  Boss: %s", LiveSummary.nests, LiveSummary.boss)
+            liveSubLbl.Text = string.format("Ores: %d  |  Nests: %d  |  Boss: %s", LiveSummary.ores, LiveSummary.nests, LiveSummary.boss)
         end
     end
 
