@@ -399,14 +399,20 @@ local function refreshWorldCache()
                         local tag = isWild and ("Lv." .. tostring(lv) .. " " .. sexTag) or ("TAMED Lv." .. tostring(lv))
 
                         local hpPct = (State.ShowHP and hp and maxHp and maxHp > 0) and math.clamp(hp / maxHp, 0, 1) or nil
-                        local torpPct = (State.ShowTorpor and maxTorp > 0 and torp > 0) and math.clamp(torp / maxTorp, 0, 1) or nil
+                        local hasMaxTorp = (State.ShowTorpor and maxTorp > 0)
+                        local torpPct = (hasMaxTorp and torp > 0) and math.clamp(torp / maxTorp, 0, 1) or nil
+                        local isKO = (stAttr:lower():find("knock", 1, true) ~= nil) or (stAttr:lower():find("uncon", 1, true) ~= nil) or (maxTorp > 0 and torp >= maxTorp)
 
                         local subParts = {}
                         if hpPct then
                             table.insert(subParts, string.format("HP %d/%d", math.floor(hp), math.floor(maxHp)))
                         end
-                        if torpPct then
-                            table.insert(subParts, string.format("Torp %d/%d", math.floor(torp), math.floor(maxTorp)))
+                        if hasMaxTorp then
+                            if isKO then
+                                table.insert(subParts, string.format("KO! %d/%d", math.floor(torp), math.floor(maxTorp)))
+                            else
+                                table.insert(subParts, string.format("Torp %d/%d", math.floor(torp), math.floor(maxTorp)))
+                            end
                         end
 
                         table.insert(list, {
