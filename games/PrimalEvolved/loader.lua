@@ -34,6 +34,7 @@ local State = {
     -- Creature ESP
     ShowWild       = true,
     ShowTamed      = true,
+    ShowHP         = true,
     ShowTorpor     = true,
     MinLevel       = 0,        -- 0, 50, 100, 120, 140
     SpeciesFilter  = "",       -- substring match (e.g. "rex", "wyvern", "sarco")
@@ -62,6 +63,7 @@ local function saveCfg()
         writefile(CFG_FILE, HttpService:JSONEncode({
             ShowWild = State.ShowWild,
             ShowTamed = State.ShowTamed,
+            ShowHP = State.ShowHP,
             ShowTorpor = State.ShowTorpor,
             MinLevel = State.MinLevel,
             ShowPlayers = State.ShowPlayers,
@@ -187,7 +189,49 @@ end
 -- ==========================================
 -- Safe Read-Only World Scanner (Zero Workspace Edits!)
 -- ==========================================
-local TrackedItems = {} -- refreshed every 0.45s: { posFn, label, sub, color, priority, torporPct, kind }
+local CreatureHealthMod = nil
+do
+    local bw = ReplicatedStorage:FindFirstChild("BadWave")
+    local cl = bw and bw:FindFirstChild("Client")
+    local chm = cl and cl:FindFirstChild("CreatureHealth")
+    if chm and chm:IsA("ModuleScript") then
+        local okR, mod = pcall(require, chm)
+        if okR and type(mod) == "table" and type(mod.get) == "function" then
+            CreatureHealthMod = mod
+        end
+    end
+end
+
+local function getCreatureHP(model)
+    if CreatureHealthMod then
+        local okH, hp, mhp = pcall(CreatureHealthMod.get, model)
+        if okH and type(hp) == "number" and type(mhp) == "number" and mhp > 0 then
+            return hp, mhp
+        end
+    end
+    local hpA = tonumber(model:GetAttribute("Health"))
+    local mhpA = tonumber(model:GetAttribute("MaxHealth"))
+    if hpA and mhpA and mhpA > 0 then
+        return hpA, mhpA
+    end
+    local hum = model:FindFirstChildOfClass("Humanoid")
+    if hum and hum.MaxHealth > 0 then
+        return hum.Health, hum.MaxHealth
+    end
+    return nil, nil
+end
+
+local function hpColorForPct(pct)
+    if pct > 0.55 then
+        return Color3.fromRGB(74, 222, 128)
+    elseif pct > 0.25 then
+        return Color3.fromRGB(250, 204, 21)
+    else
+        return Color3.fromRGB(248, 113, 113)
+    end
+end
+
+local TrackedItems = {} -- refreshed every 0.45s: { posFn, label, sub, color, priority, hpPct, torporPct }
 local LiveSummary = { wild = 0, highLv = 0, tamed = 0, drops = 0, nests = 0, dams = 0, ores = 0, boss = "None" }
 
 -- Lightweight cached ore/rare node list (refreshed every 1.5s to stay 0 FPS impact)
@@ -301,63 +345,81 @@ local function refreshWorldCache()
     if crFolder and (State.ShowWild or State.ShowTamed) then
         for _, m in ipairs(crFolder:GetChildren()) do
             if m:IsA("Model") then
-                local owner = tostring(m:GetAttribute("Owner") or "w")
-                local isWild = (owner == "w" or owner == "" or owner == "wild")
-                local lv = tonumber(m:GetAttribute("Level")) or 0
-                local spRaw = tostring(m:GetAttribute("Species") or m.Name)
-                local spNice = formatSpecies(spRaw)
-                local female = m:GetAttribute("Female") == true
-                local torp = tonumber(m:GetAttribute("Torpor")) or 0
-                local maxTorp = tonumber(m:GetAttribute("MaxTorpor")) or 0
-                local isAlpha = m:GetAttribute("Alpha") == true or spRaw:lower():find("alpha", 1, true) ~= nil
+                local stAttr = tostring(m:GetAttribute("State") or "")
+                local carcass = m:GetAttribute("Carcass")
+                if stAttr ~= "Dead" and carcass == nil then
+                    local owner = tostring(m:GetAttribute("Owner") or "w")
+                    local isWild = (owner == "w" or owner == "" or owner == "wild")
+                    local lv = tonumber(m:GetAttribute("Level")) or 0
+                    local spRaw = tostring(m:GetAttribute("Species") or m.Name)
+                    local spNice = formatSpecies(spRaw)
+                    local tameName = tostring(m:GetAttribute("TameName") or "")
+                    local female = m:GetAttribute("Female") == true
+                    local torp = tonumber(m:GetAttribute("Torpor")) or 0
+                    local maxTorp = tonumber(m:GetAttribute("MaxTorpor")) or 0
+                    local isAlpha = m:GetAttribute("Alpha") == true or spRaw:lower():find("alpha", 1, true) ~= nil
+                    local hp, maxHp = getCreatureHP(m)
 
-                if isWild then
-                    wildN = wildN + 1
-                    if lv >= 100 then highN = highN + 1 end
-                else
-                    tamedN = tamedN + 1
-                end
-
-                local passType = (isWild and State.ShowWild) or ((not isWild) and State.ShowTamed)
-                local passLv = (not isWild) or (lv >= State.MinLevel)
-                local passFilter = (filterLower == "") or (spRaw:lower():find(filterLower, 1, true) ~= nil) or (m.Name:lower():find(filterLower, 1, true) ~= nil)
-
-                if passType and passLv and passFilter then
-                    local col
-                    local prio = 2
-                    if isAlpha then
-                        col = Color3.fromRGB(244, 63, 94)
-                        prio = 5
-                    elseif not isWild then
-                        col = Color3.fromRGB(52, 211, 153)
-                        prio = 3
-                    elseif lv >= 130 then
-                        col = Color3.fromRGB(251, 191, 36) -- Gold high level!
-                        prio = 5
-                    elseif lv >= 100 then
-                        col = Color3.fromRGB(192, 132, 252) -- Violet strong level
-                        prio = 4
+                    if isWild then
+                        wildN = wildN + 1
+                        if lv >= 100 then highN = highN + 1 end
                     else
-                        col = Color3.fromRGB(251, 146, 60) -- Warm orange wild
-                        prio = 2
+                        tamedN = tamedN + 1
                     end
 
-                    local sexTag = female and "F" or "M"
-                    local tag = isWild and ("Lv." .. tostring(lv) .. " " .. sexTag) or ("TAMED Lv." .. tostring(lv))
-                    local torpPct = (State.ShowTorpor and maxTorp > 0 and torp > 0) and math.clamp(torp / maxTorp, 0, 1) or nil
-                    local subStr = ""
-                    if torpPct then
-                        subStr = string.format("Torpor %d/%d", math.floor(torp), math.floor(maxTorp))
+                    local passType = (isWild and State.ShowWild) or ((not isWild) and State.ShowTamed)
+                    local passLv = (not isWild) or (lv >= State.MinLevel)
+                    local passFilter = (filterLower == "")
+                        or (spRaw:lower():find(filterLower, 1, true) ~= nil)
+                        or (m.Name:lower():find(filterLower, 1, true) ~= nil)
+                        or (tameName ~= "" and tameName:lower():find(filterLower, 1, true) ~= nil)
+
+                    if passType and passLv and passFilter then
+                        local col
+                        local prio = 2
+                        if isAlpha then
+                            col = Color3.fromRGB(244, 63, 94)
+                            prio = 5
+                        elseif not isWild then
+                            col = Color3.fromRGB(52, 211, 153)
+                            prio = 3
+                        elseif lv >= 130 then
+                            col = Color3.fromRGB(251, 191, 36) -- Gold high level!
+                            prio = 5
+                        elseif lv >= 100 then
+                            col = Color3.fromRGB(192, 132, 252) -- Violet strong level
+                            prio = 4
+                        else
+                            col = Color3.fromRGB(251, 146, 60) -- Warm orange wild
+                            prio = 2
+                        end
+
+                        local sexTag = female and "F" or "M"
+                        local displayName = (not isWild and tameName ~= "") and (tameName .. " (" .. spNice .. ")") or spNice
+                        local tag = isWild and ("Lv." .. tostring(lv) .. " " .. sexTag) or ("TAMED Lv." .. tostring(lv))
+
+                        local hpPct = (State.ShowHP and hp and maxHp and maxHp > 0) and math.clamp(hp / maxHp, 0, 1) or nil
+                        local torpPct = (State.ShowTorpor and maxTorp > 0 and torp > 0) and math.clamp(torp / maxTorp, 0, 1) or nil
+
+                        local subParts = {}
+                        if hpPct then
+                            table.insert(subParts, string.format("HP %d/%d", math.floor(hp), math.floor(maxHp)))
+                        end
+                        if torpPct then
+                            table.insert(subParts, string.format("Torp %d/%d", math.floor(torp), math.floor(maxTorp)))
+                        end
+
+                        table.insert(list, {
+                            inst = m,
+                            yOffset = 3.5,
+                            title = displayName .. " [" .. tag .. "]",
+                            sub = table.concat(subParts, "  |  "),
+                            color = col,
+                            priority = prio,
+                            hpPct = hpPct,
+                            torporPct = torpPct,
+                        })
                     end
-                    table.insert(list, {
-                        inst = m,
-                        yOffset = 3.5,
-                        title = spNice .. " [" .. tag .. "]",
-                        sub = subStr,
-                        color = col,
-                        priority = prio,
-                        torporPct = torpPct,
-                    })
                 end
             end
         end
@@ -374,6 +436,7 @@ local function refreshWorldCache()
                     local survName = tostring(plr:GetAttribute("SurvivorName") or plr.DisplayName)
                     local hp = tonumber(plr:GetAttribute("Health")) or 0
                     local mhp = tonumber(plr:GetAttribute("MaxHealth")) or 100
+                    local pHpPct = (State.ShowHP and mhp > 0) and math.clamp(hp / mhp, 0, 1) or nil
                     table.insert(list, {
                         inst = hrp,
                         yOffset = 3.2,
@@ -381,6 +444,7 @@ local function refreshWorldCache()
                         sub = (hp > 0 and mhp > 0) and string.format("HP %d/%d", math.floor(hp), math.floor(mhp)) or "",
                         color = Color3.fromRGB(248, 113, 113),
                         priority = 6,
+                        hpPct = pHpPct,
                     })
                 end
             end
@@ -603,7 +667,7 @@ local MarkerPool = {}
 for i = 1, MAX_MARKERS do
     local holder = Instance.new("Frame", espLayer)
     holder.AnchorPoint = Vector2.new(0.5, 1)
-    holder.Size = UDim2.fromOffset(180, 42)
+    holder.Size = UDim2.fromOffset(200, 48)
     holder.BackgroundTransparency = 1
     holder.Visible = false
 
@@ -646,10 +710,25 @@ for i = 1, MAX_MARKERS do
     sub.TextStrokeTransparency = 0.55
     sub.Text = ""
 
+    local hpBg = Instance.new("Frame", holder)
+    hpBg.AnchorPoint = Vector2.new(0.5, 0)
+    hpBg.Position = UDim2.new(0.5, 0, 0, 35)
+    hpBg.Size = UDim2.fromOffset(88, 4)
+    hpBg.BackgroundColor3 = Color3.fromRGB(18, 20, 34)
+    hpBg.BorderSizePixel = 0
+    hpBg.Visible = false
+    Instance.new("UICorner", hpBg).CornerRadius = UDim.new(1, 0)
+
+    local hpFill = Instance.new("Frame", hpBg)
+    hpFill.Size = UDim2.new(1, 0, 1, 0)
+    hpFill.BackgroundColor3 = Color3.fromRGB(74, 222, 128)
+    hpFill.BorderSizePixel = 0
+    Instance.new("UICorner", hpFill).CornerRadius = UDim.new(1, 0)
+
     local barBg = Instance.new("Frame", holder)
     barBg.AnchorPoint = Vector2.new(0.5, 0)
-    barBg.Position = UDim2.new(0.5, 0, 0, 35)
-    barBg.Size = UDim2.fromOffset(82, 4)
+    barBg.Position = UDim2.new(0.5, 0, 0, 41)
+    barBg.Size = UDim2.fromOffset(88, 4)
     barBg.BackgroundColor3 = Color3.fromRGB(18, 20, 34)
     barBg.BorderSizePixel = 0
     barBg.Visible = false
@@ -666,6 +745,8 @@ for i = 1, MAX_MARKERS do
         stroke = pStroke,
         lbl = lbl,
         sub = sub,
+        hpBg = hpBg,
+        hpFill = hpFill,
         barBg = barBg,
         barFill = barFill,
     }
@@ -1325,7 +1406,7 @@ end
 addSectionHeader(leftCol, "CREATURES & PLAYERS")
 addToggle(leftCol, "Wild Dinos",      "ShowWild",     Color3.fromRGB(251, 146, 60))
 addToggle(leftCol, "Tamed Dinos",     "ShowTamed",    Color3.fromRGB(52, 211, 153))
-addToggle(leftCol, "Torpor Bar",      "ShowTorpor",   Color3.fromRGB(168, 85, 247))
+addToggle(leftCol, "HP & Torpor Bar", "ShowHP",       Color3.fromRGB(74, 222, 128), function(v) State.ShowTorpor = v end)
 addToggle(leftCol, "Players (PvP)",   "ShowPlayers",  Color3.fromRGB(248, 113, 113))
 addToggle(leftCol, "Sleepers",        "ShowSleepers", Color3.fromRGB(251, 113, 133))
 addToggle(leftCol, "Bosses / Worms",  "ShowBosses",   Color3.fromRGB(244, 63, 94))
@@ -1519,8 +1600,18 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
         local dStr = tostring(math.floor(entry.dist)) .. "m"
         mk.sub.Text = (it.sub ~= "") and (it.sub .. "  |  " .. dStr) or dStr
 
+        local hasHp = (it.hpPct ~= nil)
+        if hasHp then
+            mk.hpBg.Visible = true
+            mk.hpFill.Size = UDim2.new(it.hpPct, 0, 1, 0)
+            mk.hpFill.BackgroundColor3 = hpColorForPct(it.hpPct)
+        else
+            mk.hpBg.Visible = false
+        end
+
         if it.torporPct then
             mk.barBg.Visible = true
+            mk.barBg.Position = UDim2.new(0.5, 0, 0, hasHp and 41 or 35)
             mk.barFill.Size = UDim2.new(it.torporPct, 0, 1, 0)
         else
             mk.barBg.Visible = false
