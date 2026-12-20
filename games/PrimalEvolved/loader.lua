@@ -508,12 +508,22 @@ local function refreshWorldCache()
                         end
                     end
 
+                    local subParts = {}
+                    if hpPct then table.insert(subParts, string.format("HP %d/%d", math.floor(hp), math.floor(maxHp))) end
+                    if hasMaxTorp then
+                        if isKO then
+                            table.insert(subParts, string.format("KO! %d/%d", math.floor(torp), math.floor(maxTorp)))
+                        else
+                            table.insert(subParts, string.format("Torp %d/%d", math.floor(torp), math.floor(maxTorp)))
+                        end
+                    end
+
                     local entryObj = {
                         key = key,
                         inst = m,
                         yOffset = 3.5,
                         title = displayName .. " [" .. tag .. "]",
-                        sub = isKO and "KO!" or "",
+                        sub = table.concat(subParts, "  |  "),
                         color = col,
                         priority = prio,
                         level = lv,
@@ -572,7 +582,7 @@ local function refreshWorldCache()
                     inst = hrp,
                     yOffset = 3.2,
                     title = survName .. " [PLR Lv." .. tostring(pLv) .. "]",
-                    sub = "",
+                    sub = (hp > 0 and mhp > 0) and string.format("HP %d/%d", math.floor(hp), math.floor(mhp)) or "",
                     color = Color3.fromRGB(248, 113, 113),
                     priority = 6,
                     level = pLv,
@@ -986,7 +996,7 @@ end)
 -- ==========================================
 local pvpBanner = Instance.new("Frame", sg)
 pvpBanner.AnchorPoint = Vector2.new(0.5, 0)
-pvpBanner.Position = UDim2.new(0.5, 0, 0, 128)
+pvpBanner.Position = UDim2.new(0.5, 0, 0, 52)
 pvpBanner.Size = UDim2.fromOffset(320, 30)
 pvpBanner.BackgroundColor3 = Color3.fromRGB(64, 16, 24)
 pvpBanner.BackgroundTransparency = 0.08
@@ -1004,7 +1014,7 @@ pvpLbl.TextColor3 = Color3.fromRGB(254, 202, 202); pvpLbl.Text = ""
 
 local rareBanner = Instance.new("Frame", sg)
 rareBanner.AnchorPoint = Vector2.new(0.5, 0)
-rareBanner.Position = UDim2.new(0.5, 0, 0, 164)
+rareBanner.Position = UDim2.new(0.5, 0, 0, 88)
 rareBanner.Size = UDim2.fromOffset(350, 32)
 rareBanner.BackgroundColor3 = Color3.fromRGB(24, 20, 12)
 rareBanner.BackgroundTransparency = 0.06
@@ -2160,78 +2170,8 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
         end
     end
 
-    -- Update Top-Center Combat Target HUD (ONLY shows the creature you are hitting, auto-hides 8s after last hit!)
-    local showCombatHud = false
-    if (State.ShowHP or State.ShowTorpor) and CombatTarget and CombatTarget.Parent then
-        local elapsedHit = os.clock() - combatLastHitAt
-        local stAttr = tostring(CombatTarget:GetAttribute("State") or "")
-        local isDead = (stAttr == "Dead" or CombatTarget:GetAttribute("Carcass") ~= nil)
-        local cPos = getPartOrPivotPos(CombatTarget)
-        local cDist = cPos and (cPos - camPos).Magnitude or 9999
-
-        if cPos and cDist <= 350 and ((not isDead and elapsedHit <= 8.0) or (isDead and elapsedHit <= 2.0)) then
-            showCombatHud = true
-            local spRaw = tostring(CombatTarget:GetAttribute("Species") or CombatTarget.Name)
-            local spNice = formatSpecies(spRaw)
-            local tameName = tostring(CombatTarget:GetAttribute("TameName") or "")
-            local owner = tostring(CombatTarget:GetAttribute("Owner") or "w")
-            local isWild = (owner == "w" or owner == "" or owner == "wild")
-            local lv = tonumber(CombatTarget:GetAttribute("Level")) or 0
-            local sexTag = (CombatTarget:GetAttribute("Female") == true) and "F" or "M"
-            local displayName = (not isWild and tameName ~= "") and (tameName .. " (" .. spNice .. ")") or spNice
-            local tag = isWild and ("Lv." .. tostring(lv) .. " " .. sexTag) or ("TAMED Lv." .. tostring(lv))
-
-            local col = Color3.fromRGB(251, 146, 60)
-            if not isWild then col = Color3.fromRGB(52, 211, 153)
-            elseif lv >= 130 then col = Color3.fromRGB(251, 191, 36)
-            elseif lv >= 100 then col = Color3.fromRGB(192, 132, 252) end
-
-            local liveHp, liveMaxHp = getCreatureHP(CombatTarget)
-            local liveTorp = tonumber(CombatTarget:GetAttribute("Torpor")) or 0
-            local liveMaxTorp = tonumber(CombatTarget:GetAttribute("MaxTorpor")) or 0
-
-            spyHud.Visible = true
-            spyStroke.Color = isDead and Color3.fromRGB(248, 113, 113) or col
-            spyName.Text = displayName .. " [" .. tag .. "]" .. (isDead and "  DEAD" or "")
-            spyName.TextColor3 = isDead and Color3.fromRGB(248, 113, 113) or col
-            spyMeta.Text = tostring(math.floor(cDist)) .. "m"
-
-            if isDead then
-                spyHpFill.Size = UDim2.new(0, 0, 1, 0)
-                spyHpFill.BackgroundColor3 = Color3.fromRGB(248, 113, 113)
-                spyHpTxt.Text = "HP: 0  (DEAD)"
-            elseif liveHp and liveMaxHp and liveMaxHp > 0 then
-                local pct = math.clamp(liveHp / liveMaxHp, 0, 1)
-                spyHpFill.Size = UDim2.new(pct, 0, 1, 0)
-                spyHpFill.BackgroundColor3 = hpColorForPct(pct)
-                spyHpTxt.Text = string.format("HP: %d / %d  (%d%%)", math.floor(liveHp), math.floor(liveMaxHp), math.floor(pct * 100))
-            else
-                spyHpFill.Size = UDim2.new(1, 0, 1, 0)
-                spyHpFill.BackgroundColor3 = Color3.fromRGB(34, 197, 94)
-                spyHpTxt.Text = "HP: Syncing..."
-            end
-
-            if liveMaxTorp > 0 then
-                local tPct = math.clamp(liveTorp / liveMaxTorp, 0, 1)
-                spyTpBg.Visible = true
-                spyHud.Size = UDim2.fromOffset(368, 72)
-                spyTpFill.Size = UDim2.new(tPct, 0, 1, 0)
-                local ko = (tPct >= 0.98) or (stAttr:lower():find("knock", 1, true) ~= nil) or (stAttr:lower():find("uncon", 1, true) ~= nil)
-                spyTpFill.BackgroundColor3 = ko and Color3.fromRGB(232, 121, 249) or Color3.fromRGB(147, 51, 234)
-                spyTpTxt.Text = ko
-                    and string.format("TORPOR: KO!  %d / %d", math.floor(liveTorp), math.floor(liveMaxTorp))
-                    or string.format("TORPOR: %d / %d  (%d%%)", math.floor(liveTorp), math.floor(liveMaxTorp), math.floor(tPct * 100))
-            else
-                spyTpBg.Visible = false
-                spyHud.Size = UDim2.fromOffset(368, 52)
-            end
-        else
-            CombatTarget = nil
-        end
-    end
-    if not showCombatHud then
-        spyHud.Visible = false
-    end
+    -- Top-Center Combat HUD disabled (HP & Torpor shown directly on each creature marker!)
+    spyHud.Visible = false
 
     if #visibleBatch > MAX_MARKERS then
         table.sort(visibleBatch, function(a, b) return a.score > b.score end)
@@ -2251,9 +2191,22 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
         local dStr = tostring(math.floor(entry.dist)) .. "m"
         mk.sub.Text = (it.sub ~= "") and (it.sub .. "  |  " .. dStr) or dStr
 
-        -- Keep world markers clean & uncluttered (HP & Torpor are shown in Spyglass Target HUD!)
-        mk.hpBg.Visible = false
-        mk.barBg.Visible = false
+        local hasHp = (it.hpPct ~= nil)
+        if hasHp then
+            mk.hpBg.Visible = true
+            mk.hpFill.Size = UDim2.new(it.hpPct, 0, 1, 0)
+            mk.hpFill.BackgroundColor3 = hpColorForPct(it.hpPct)
+        else
+            mk.hpBg.Visible = false
+        end
+
+        if it.torporPct then
+            mk.barBg.Visible = true
+            mk.barBg.Position = UDim2.new(0.5, 0, 0, hasHp and 41 or 35)
+            mk.barFill.Size = UDim2.new(it.torporPct, 0, 1, 0)
+        else
+            mk.barBg.Visible = false
+        end
     end
     for i = used + 1, MAX_MARKERS do
         MarkerPool[i].holder.Visible = false

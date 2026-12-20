@@ -137,16 +137,16 @@
                       "remote":  "games/SuperheroMultiverse/loader.lua"
                   },
                   {
-                      "size":  1,
+                      "size":  2,
                       "localPath":  "PrimalEvolved/build.txt",
                       "remote":  "games/PrimalEvolved/build.txt"
                   },
                   {
-                      "size":  108274,
+                      "size":  105245,
                       "localPath":  "PrimalEvolved/loader.lua",
                       "remote":  "games/PrimalEvolved/loader.lua"
                   }
               ],
-    "version":  "v20261220-152255",
+    "version":  "v20261220-152546",
     "repo":  "Kyzxcv/KoYoX-Hub"
 }
