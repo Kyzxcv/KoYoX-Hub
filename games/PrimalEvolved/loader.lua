@@ -272,6 +272,39 @@ local function getPartOrPivotPos(inst)
     return nil
 end
 
+local CombatTarget = nil      -- Locked ONLY onto the creature you actively hit (HP/Hurt/Torpor change)!
+local combatLastHitAt = 0
+local PrevCrStats = {}        -- [cid] = { hurt = n, torp = n, hp = n }
+
+local function findCreatureById(cid)
+    local crFolder = workspace:FindFirstChild("BadWaveCreatures")
+    if not crFolder then return nil end
+    for _, m in ipairs(crFolder:GetChildren()) do
+        if m:IsA("Model") and m:GetAttribute("CreatureId") == cid then
+            return m
+        end
+    end
+    return nil
+end
+
+local function tryLockCombatTarget(model)
+    if not model or not model.Parent then return end
+    local pos = getPartOrPivotPos(model)
+    if not pos then return end
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    local dist = (pos - cam.CFrame.Position).Magnitude
+    if dist > 280 then return end
+    -- Accept if close (melee/tame range <= 45m) OR roughly in front of camera (bow/gun/tranq range)
+    local screenPt, onScreen = cam:WorldToViewportPoint(pos)
+    local vp = cam.ViewportSize
+    local nearAim = onScreen and screenPt.Z > 0 and ((Vector2.new(screenPt.X, screenPt.Y) - Vector2.new(vp.X * 0.5, vp.Y * 0.5)).Magnitude <= math.max(vp.X, vp.Y) * 0.42)
+    if dist <= 45 or nearAim then
+        CombatTarget = model
+        combatLastHitAt = os.clock()
+    end
+end
+
 local TrackedItems = {}
 local AllRadarItems = {} -- Unfiltered rich entries for Live Radar List
 local TamingTargets = {} -- Active knocked-out / taming creatures
@@ -396,7 +429,22 @@ local function refreshWorldCache()
                     local tameProg = tonumber(m:GetAttribute("TameProgress")) or 0
                     local tameEff = tonumber(m:GetAttribute("TameEffectiveness")) or 0
                     local isAlpha = m:GetAttribute("Alpha") == true or spRaw:lower():find("alpha", 1, true) ~= nil
+                    local hurtN = tonumber(m:GetAttribute("Hurt")) or 0
                     local hp, maxHp = getCreatureHP(m)
+
+                    -- Detect active combat hit (Hurt increased, Torpor increased, or HP dropped)
+                    if cid then
+                        local prev = PrevCrStats[cid]
+                        if prev then
+                            local tookHit = (hurtN > prev.hurt)
+                                or (torp > prev.torp + 0.5)
+                                or (hp and prev.hp and hp < prev.hp - 0.1)
+                            if tookHit then
+                                tryLockCombatTarget(m)
+                            end
+                        end
+                        PrevCrStats[cid] = { hurt = hurtN, torp = torp, hp = hp }
+                    end
 
                     if isWild then
                         wildN = wildN + 1
@@ -1133,9 +1181,6 @@ do
     end)
 end
 
-local lastSpyTarget = nil
-local lastSpySeenAt = 0
-
 local function hideAllOverlays()
     for i = 1, MAX_MARKERS do MarkerPool[i].holder.Visible = false end
     pinTracer.Visible = false
@@ -1183,6 +1228,21 @@ Conns.lightChanged = Lighting.Changed:Connect(function(prop)
         pcall(enforceSafeVisualsFrame)
     end
 end)
+
+-- Instant combat target lock when CreatureHealth syncs a hit!
+if CreatureHealthMod and CreatureHealthMod.changed then
+    Conns.chChanged = CreatureHealthMod.changed:Connect(function(cid)
+        if not State.Alive or type(cid) ~= "number" then return end
+        local m = findCreatureById(cid)
+        if m then
+            local hp, mhp = getCreatureHP(m)
+            local prev = PrevCrStats[cid]
+            if not prev or (hp and prev.hp and hp < prev.hp - 0.1) or (hp and mhp and hp < mhp) then
+                tryLockCombatTarget(m)
+            end
+        end
+    end)
+end
 
 local function shutdown(instant)
     if closing then return end
@@ -2077,11 +2137,8 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
         end
     end
 
-    -- Project 2D ESP Markers (Clean Name + Distance only — HP & Torpor go to Spyglass Target HUD!)
+    -- Project 2D ESP Markers (Clean Name + Distance only — Top-Center HUD shows ONLY the creature you hit!)
     local visibleBatch = {}
-    local centerScreen = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
-    local bestAimTarget = nil
-    local bestAimDistPx = 165
 
     for _, item in ipairs(TrackedItems) do
         local pos = item.staticPos or getPartOrPivotPos(item.inst)
@@ -2098,85 +2155,81 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
                         dist = dist,
                         score = (isPin and 100000 or ((item.priority or 1) * 10000)) - dist,
                     })
-                    -- Pick creature/player closest to center crosshair for Spyglass HUD
-                    if item.isCreature and dist <= 450 then
-                        local pxDist = (Vector2.new(screenPt.X, screenPt.Y) - centerScreen).Magnitude
-                        if pxDist < bestAimDistPx then
-                            bestAimDistPx = pxDist
-                            bestAimTarget = { item = item, dist = dist }
-                        end
-                    end
                 end
             end
         end
     end
 
-    -- Update Top-Center Spyglass Target HUD (HP + Torpor cleanly at top/draggable!)
-    local spyFocus = nil
-    if State.ShowHP or State.ShowTorpor then
-        if PinnedTarget and PinnedTarget.isCreature then
-            local pPos = PinnedTarget.staticPos or getPartOrPivotPos(PinnedTarget.inst)
-            if pPos then
-                spyFocus = { item = PinnedTarget, dist = (pPos - camPos).Magnitude }
+    -- Update Top-Center Combat Target HUD (ONLY shows the creature you are hitting, auto-hides 8s after last hit!)
+    local showCombatHud = false
+    if (State.ShowHP or State.ShowTorpor) and CombatTarget and CombatTarget.Parent then
+        local elapsedHit = os.clock() - combatLastHitAt
+        local stAttr = tostring(CombatTarget:GetAttribute("State") or "")
+        local isDead = (stAttr == "Dead" or CombatTarget:GetAttribute("Carcass") ~= nil)
+        local cPos = getPartOrPivotPos(CombatTarget)
+        local cDist = cPos and (cPos - camPos).Magnitude or 9999
+
+        if cPos and cDist <= 350 and ((not isDead and elapsedHit <= 8.0) or (isDead and elapsedHit <= 2.0)) then
+            showCombatHud = true
+            local spRaw = tostring(CombatTarget:GetAttribute("Species") or CombatTarget.Name)
+            local spNice = formatSpecies(spRaw)
+            local tameName = tostring(CombatTarget:GetAttribute("TameName") or "")
+            local owner = tostring(CombatTarget:GetAttribute("Owner") or "w")
+            local isWild = (owner == "w" or owner == "" or owner == "wild")
+            local lv = tonumber(CombatTarget:GetAttribute("Level")) or 0
+            local sexTag = (CombatTarget:GetAttribute("Female") == true) and "F" or "M"
+            local displayName = (not isWild and tameName ~= "") and (tameName .. " (" .. spNice .. ")") or spNice
+            local tag = isWild and ("Lv." .. tostring(lv) .. " " .. sexTag) or ("TAMED Lv." .. tostring(lv))
+
+            local col = Color3.fromRGB(251, 146, 60)
+            if not isWild then col = Color3.fromRGB(52, 211, 153)
+            elseif lv >= 130 then col = Color3.fromRGB(251, 191, 36)
+            elseif lv >= 100 then col = Color3.fromRGB(192, 132, 252) end
+
+            local liveHp, liveMaxHp = getCreatureHP(CombatTarget)
+            local liveTorp = tonumber(CombatTarget:GetAttribute("Torpor")) or 0
+            local liveMaxTorp = tonumber(CombatTarget:GetAttribute("MaxTorpor")) or 0
+
+            spyHud.Visible = true
+            spyStroke.Color = isDead and Color3.fromRGB(248, 113, 113) or col
+            spyName.Text = displayName .. " [" .. tag .. "]" .. (isDead and "  DEAD" or "")
+            spyName.TextColor3 = isDead and Color3.fromRGB(248, 113, 113) or col
+            spyMeta.Text = tostring(math.floor(cDist)) .. "m"
+
+            if isDead then
+                spyHpFill.Size = UDim2.new(0, 0, 1, 0)
+                spyHpFill.BackgroundColor3 = Color3.fromRGB(248, 113, 113)
+                spyHpTxt.Text = "HP: 0  (DEAD)"
+            elseif liveHp and liveMaxHp and liveMaxHp > 0 then
+                local pct = math.clamp(liveHp / liveMaxHp, 0, 1)
+                spyHpFill.Size = UDim2.new(pct, 0, 1, 0)
+                spyHpFill.BackgroundColor3 = hpColorForPct(pct)
+                spyHpTxt.Text = string.format("HP: %d / %d  (%d%%)", math.floor(liveHp), math.floor(liveMaxHp), math.floor(pct * 100))
+            else
+                spyHpFill.Size = UDim2.new(1, 0, 1, 0)
+                spyHpFill.BackgroundColor3 = Color3.fromRGB(34, 197, 94)
+                spyHpTxt.Text = "HP: Syncing..."
             end
-        end
-        if not spyFocus and bestAimTarget then
-            spyFocus = bestAimTarget
-        end
-        if spyFocus then
-            lastSpyTarget = spyFocus
-            lastSpySeenAt = os.clock()
-        elseif lastSpyTarget and (os.clock() - lastSpySeenAt) < 1.2 then
-            local pPos = lastSpyTarget.item.staticPos or getPartOrPivotPos(lastSpyTarget.item.inst)
-            if pPos then
-                spyFocus = { item = lastSpyTarget.item, dist = (pPos - camPos).Magnitude }
+
+            if liveMaxTorp > 0 then
+                local tPct = math.clamp(liveTorp / liveMaxTorp, 0, 1)
+                spyTpBg.Visible = true
+                spyHud.Size = UDim2.fromOffset(368, 72)
+                spyTpFill.Size = UDim2.new(tPct, 0, 1, 0)
+                local ko = (tPct >= 0.98) or (stAttr:lower():find("knock", 1, true) ~= nil) or (stAttr:lower():find("uncon", 1, true) ~= nil)
+                spyTpFill.BackgroundColor3 = ko and Color3.fromRGB(232, 121, 249) or Color3.fromRGB(147, 51, 234)
+                spyTpTxt.Text = ko
+                    and string.format("TORPOR: KO!  %d / %d", math.floor(liveTorp), math.floor(liveMaxTorp))
+                    or string.format("TORPOR: %d / %d  (%d%%)", math.floor(liveTorp), math.floor(liveMaxTorp), math.floor(tPct * 100))
+            else
+                spyTpBg.Visible = false
+                spyHud.Size = UDim2.fromOffset(368, 52)
             end
+        else
+            CombatTarget = nil
         end
     end
-
-    if spyFocus and spyFocus.item then
-        local sit = spyFocus.item
-        -- Refresh live HP & Torpor directly from instance each frame for instant feedback!
-        local liveHp, liveMaxHp = sit.hp, sit.maxHp
-        local liveTorp, liveMaxTorp = sit.torp or 0, sit.maxTorp or 0
-        if sit.inst and sit.inst.Parent and sit.inst:IsA("Model") then
-            liveHp, liveMaxHp = getCreatureHP(sit.inst)
-            liveTorp = tonumber(sit.inst:GetAttribute("Torpor")) or liveTorp
-            liveMaxTorp = tonumber(sit.inst:GetAttribute("MaxTorpor")) or liveMaxTorp
-        end
-
-        spyHud.Visible = true
-        spyStroke.Color = sit.color or Color3.fromRGB(251, 146, 60)
-        spyName.Text = sit.title
-        spyName.TextColor3 = sit.color or Color3.fromRGB(248, 250, 252)
-        spyMeta.Text = tostring(math.floor(spyFocus.dist)) .. "m"
-
-        if liveHp and liveMaxHp and liveMaxHp > 0 then
-            local pct = math.clamp(liveHp / liveMaxHp, 0, 1)
-            spyHpFill.Size = UDim2.new(pct, 0, 1, 0)
-            spyHpFill.BackgroundColor3 = hpColorForPct(pct)
-            spyHpTxt.Text = string.format("HP: %d / %d  (%d%%)", math.floor(liveHp), math.floor(liveMaxHp), math.floor(pct * 100))
-        else
-            spyHpFill.Size = UDim2.new(1, 0, 1, 0)
-            spyHpFill.BackgroundColor3 = Color3.fromRGB(34, 197, 94)
-            spyHpTxt.Text = "HP: FULL (Untouched)"
-        end
-
-        if liveMaxTorp and liveMaxTorp > 0 then
-            local tPct = math.clamp(liveTorp / liveMaxTorp, 0, 1)
-            spyTpBg.Visible = true
-            spyHud.Size = UDim2.fromOffset(368, 72)
-            spyTpFill.Size = UDim2.new(tPct, 0, 1, 0)
-            local ko = (tPct >= 0.98) or sit.isKO
-            spyTpFill.BackgroundColor3 = ko and Color3.fromRGB(232, 121, 249) or Color3.fromRGB(147, 51, 234)
-            spyTpTxt.Text = ko
-                and string.format("TORPOR: KO!  %d / %d", math.floor(liveTorp), math.floor(liveMaxTorp))
-                or string.format("TORPOR: %d / %d  (%d%%)", math.floor(liveTorp), math.floor(liveMaxTorp), math.floor(tPct * 100))
-        else
-            spyTpBg.Visible = false
-            spyHud.Size = UDim2.fromOffset(368, 52)
-        end
-    else
+    if not showCombatHud then
         spyHud.Visible = false
     end
 
