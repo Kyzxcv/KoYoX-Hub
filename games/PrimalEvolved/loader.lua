@@ -425,17 +425,6 @@ local function refreshWorldCache()
                         or (stAttr:lower():find("uncon", 1, true) ~= nil)
                         or (maxTorp > 0 and torp >= maxTorp * 0.98)
 
-                    local subParts = {}
-                    if hpPct then table.insert(subParts, string.format("HP %d/%d", math.floor(hp), math.floor(maxHp))) end
-                    if hasMaxTorp then
-                        if isKO then
-                            table.insert(subParts, string.format("KO! %d/%d", math.floor(torp), math.floor(maxTorp)))
-                        else
-                            table.insert(subParts, string.format("Torp %d/%d", math.floor(torp), math.floor(maxTorp)))
-                        end
-                    end
-                    local subStr = table.concat(subParts, "  |  ")
-
                     -- Track actively taming / knocked-out wild dinos for Taming Monitor
                     if isWild and (tameProg > 0 or isKO or (maxTorp > 0 and torp >= maxTorp * 0.70)) then
                         local pos = getPartOrPivotPos(m)
@@ -475,13 +464,19 @@ local function refreshWorldCache()
                         key = key,
                         inst = m,
                         yOffset = 3.5,
-                        title = titleStr,
-                        sub = subStr,
+                        title = displayName .. " [" .. tag .. "]",
+                        sub = isKO and "KO!" or "",
                         color = col,
                         priority = prio,
                         level = lv,
+                        hp = hp,
+                        maxHp = maxHp,
                         hpPct = hpPct,
+                        torp = torp,
+                        maxTorp = maxTorp,
                         torporPct = torpPct,
+                        isKO = isKO,
+                        isCreature = true,
                         radarCat = isWild and (lv >= 100 and "HighDinos" or "WildDinos") or "WildDinos",
                         isWild = isWild,
                     }
@@ -529,11 +524,16 @@ local function refreshWorldCache()
                     inst = hrp,
                     yOffset = 3.2,
                     title = survName .. " [PLR Lv." .. tostring(pLv) .. "]",
-                    sub = (hp > 0 and mhp > 0) and string.format("HP %d/%d", math.floor(hp), math.floor(mhp)) or "",
+                    sub = "",
                     color = Color3.fromRGB(248, 113, 113),
                     priority = 6,
                     level = pLv,
+                    hp = hp,
+                    maxHp = mhp,
                     hpPct = pHpPct,
+                    torp = tonumber(plr:GetAttribute("Torpor")) or 0,
+                    maxTorp = tonumber(plr:GetAttribute("MaxTorpor")) or 0,
+                    isCreature = true,
                     radarCat = "Players",
                 }
                 table.insert(radarList, pObj)
@@ -938,7 +938,7 @@ end)
 -- ==========================================
 local pvpBanner = Instance.new("Frame", sg)
 pvpBanner.AnchorPoint = Vector2.new(0.5, 0)
-pvpBanner.Position = UDim2.new(0.5, 0, 0, 52)
+pvpBanner.Position = UDim2.new(0.5, 0, 0, 128)
 pvpBanner.Size = UDim2.fromOffset(320, 30)
 pvpBanner.BackgroundColor3 = Color3.fromRGB(64, 16, 24)
 pvpBanner.BackgroundTransparency = 0.08
@@ -956,7 +956,7 @@ pvpLbl.TextColor3 = Color3.fromRGB(254, 202, 202); pvpLbl.Text = ""
 
 local rareBanner = Instance.new("Frame", sg)
 rareBanner.AnchorPoint = Vector2.new(0.5, 0)
-rareBanner.Position = UDim2.new(0.5, 0, 0, 88)
+rareBanner.Position = UDim2.new(0.5, 0, 0, 164)
 rareBanner.Size = UDim2.fromOffset(350, 32)
 rareBanner.BackgroundColor3 = Color3.fromRGB(24, 20, 12)
 rareBanner.BackgroundTransparency = 0.06
@@ -1053,11 +1053,95 @@ for i = 1, 3 do
     TameRows[i] = { frame = tr, name = tName, dist = tDist, info = tInfo, tmFill = tmFill, tpFill = tpFill }
 end
 
+-- ==========================================
+-- Top-Center Spyglass Target HUD (Shows HP + Torpor cleanly, Draggable anywhere!)
+-- ==========================================
+local spyHud = Instance.new("Frame", sg)
+spyHud.Name = "SpyglassTargetHUD"
+spyHud.AnchorPoint = Vector2.new(0.5, 0)
+spyHud.Position = UDim2.new(0.5, 0, 0, 50)
+spyHud.Size = UDim2.fromOffset(368, 72)
+spyHud.BackgroundColor3 = Color3.fromRGB(11, 14, 24)
+spyHud.BackgroundTransparency = 0.08
+spyHud.BorderSizePixel = 0
+spyHud.Visible = false
+spyHud.Active = true
+spyHud.ZIndex = 68
+Instance.new("UICorner", spyHud).CornerRadius = UDim.new(0, 11)
+local spyStroke = Instance.new("UIStroke", spyHud)
+spyStroke.Color = Color3.fromRGB(251, 146, 60); spyStroke.Transparency = 0.30; spyStroke.Thickness = 1.2
+
+local spyName = Instance.new("TextLabel", spyHud)
+spyName.Position = UDim2.fromOffset(12, 6); spyName.Size = UDim2.new(1, -96, 0, 18); spyName.BackgroundTransparency = 1
+spyName.Font = Enum.Font.GothamBlack; spyName.TextSize = 13; spyName.TextColor3 = Color3.fromRGB(248, 250, 252)
+spyName.TextXAlignment = Enum.TextXAlignment.Left; spyName.TextTruncate = Enum.TextTruncate.AtEnd; spyName.ZIndex = 69
+
+local spyMeta = Instance.new("TextLabel", spyHud)
+spyMeta.AnchorPoint = Vector2.new(1, 0); spyMeta.Position = UDim2.new(1, -12, 0, 6); spyMeta.Size = UDim2.fromOffset(82, 18)
+spyMeta.BackgroundTransparency = 1; spyMeta.Font = Enum.Font.GothamBold; spyMeta.TextSize = 11
+spyMeta.TextColor3 = Color3.fromRGB(148, 163, 184); spyMeta.TextXAlignment = Enum.TextXAlignment.Right; spyMeta.ZIndex = 69
+
+-- HP Bar inside Spyglass HUD
+local spyHpBg = Instance.new("Frame", spyHud)
+spyHpBg.Position = UDim2.fromOffset(12, 28); spyHpBg.Size = UDim2.new(1, -24, 0, 16)
+spyHpBg.BackgroundColor3 = Color3.fromRGB(22, 26, 42); spyHpBg.BorderSizePixel = 0; spyHpBg.ClipsDescendants = true; spyHpBg.ZIndex = 69
+Instance.new("UICorner", spyHpBg).CornerRadius = UDim.new(0, 5)
+
+local spyHpFill = Instance.new("Frame", spyHpBg)
+spyHpFill.Size = UDim2.new(1, 0, 1, 0); spyHpFill.BackgroundColor3 = Color3.fromRGB(34, 197, 94)
+spyHpFill.BorderSizePixel = 0; spyHpFill.ZIndex = 70
+Instance.new("UICorner", spyHpFill).CornerRadius = UDim.new(0, 5)
+
+local spyHpTxt = Instance.new("TextLabel", spyHpBg)
+spyHpTxt.Size = UDim2.new(1, 0, 1, 0); spyHpTxt.BackgroundTransparency = 1
+spyHpTxt.Font = Enum.Font.GothamBold; spyHpTxt.TextSize = 10; spyHpTxt.TextColor3 = Color3.new(1, 1, 1)
+spyHpTxt.TextStrokeTransparency = 0.45; spyHpTxt.Text = "HP: --"; spyHpTxt.ZIndex = 71
+
+-- Torpor Bar inside Spyglass HUD
+local spyTpBg = Instance.new("Frame", spyHud)
+spyTpBg.Position = UDim2.fromOffset(12, 48); spyTpBg.Size = UDim2.new(1, -24, 0, 16)
+spyTpBg.BackgroundColor3 = Color3.fromRGB(22, 26, 42); spyTpBg.BorderSizePixel = 0; spyTpBg.ClipsDescendants = true; spyTpBg.ZIndex = 69
+Instance.new("UICorner", spyTpBg).CornerRadius = UDim.new(0, 5)
+
+local spyTpFill = Instance.new("Frame", spyTpBg)
+spyTpFill.Size = UDim2.new(0, 0, 1, 0); spyTpFill.BackgroundColor3 = Color3.fromRGB(168, 85, 247)
+spyTpFill.BorderSizePixel = 0; spyTpFill.ZIndex = 70
+Instance.new("UICorner", spyTpFill).CornerRadius = UDim.new(0, 5)
+
+local spyTpTxt = Instance.new("TextLabel", spyTpBg)
+spyTpTxt.Size = UDim2.new(1, 0, 1, 0); spyTpTxt.BackgroundTransparency = 1
+spyTpTxt.Font = Enum.Font.GothamBold; spyTpTxt.TextSize = 10; spyTpTxt.TextColor3 = Color3.new(1, 1, 1)
+spyTpTxt.TextStrokeTransparency = 0.45; spyTpTxt.Text = "TORPOR: --"; spyTpTxt.ZIndex = 71
+
+local Conns = {}
+-- Draggable Spyglass HUD (User can drag to Top-Center OR Bottom-Center freely!)
+do
+    local sDrag, sStart, sPos
+    spyHud.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+            sDrag = true; sStart = inp.Position; sPos = spyHud.Position
+        end
+    end)
+    Conns.spyDragM = UserInputService.InputChanged:Connect(function(inp)
+        if sDrag and inp.UserInputType == Enum.UserInputType.MouseMovement then
+            local d = inp.Position - sStart
+            spyHud.Position = UDim2.new(sPos.X.Scale, sPos.X.Offset + d.X, sPos.Y.Scale, sPos.Y.Offset + d.Y)
+        end
+    end)
+    Conns.spyDragE = UserInputService.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then sDrag = false end
+    end)
+end
+
+local lastSpyTarget = nil
+local lastSpySeenAt = 0
+
 local function hideAllOverlays()
     for i = 1, MAX_MARKERS do MarkerPool[i].holder.Visible = false end
     pinTracer.Visible = false
     pinArrowWrap.Visible = false
     pinPill.Visible = false
+    spyHud.Visible = false
     pvpBanner.Visible = false
     rareBanner.Visible = false
     tameCard.Visible = false
@@ -1066,7 +1150,6 @@ end
 -- ==========================================
 -- Main Control Window (2 Animated Tabs: Controls | Live Radar)
 -- ==========================================
-local Conns = {}
 local closing = false
 local root, rootScale
 
@@ -1212,11 +1295,65 @@ minBtn.BackgroundColor3 = Color3.fromRGB(32, 37, 54); minBtn.Font = Enum.Font.Go
 minBtn.TextColor3 = Color3.fromRGB(203, 213, 225); minBtn.Text = "-"; minBtn.AutoButtonColor = false; minBtn.BorderSizePixel = 0
 Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 6)
 bindSpring(minBtn, nil, 1.08, 0.90)
-minBtn.MouseButton1Click:Connect(function()
-    State.MenuOpen = false
-    TweenService:Create(rootScale, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.In), { Scale = 0.86 }):Play()
-    task.delay(0.18, function() if not State.MenuOpen and State.Alive then root.Visible = false end end)
-end)
+
+-- Clickable Floating Reopen Pill (Shown when minimized with [-] or [RightShift]!)
+local miniPill = Instance.new("TextButton", sg)
+miniPill.Name = "PrimalMiniPill"
+miniPill.Position = UDim2.fromOffset(20, 62)
+miniPill.Size = UDim2.fromOffset(162, 32)
+miniPill.BackgroundColor3 = Color3.fromRGB(13, 16, 28)
+miniPill.BackgroundTransparency = 0.06
+miniPill.Text = ""
+miniPill.AutoButtonColor = false
+miniPill.BorderSizePixel = 0
+miniPill.Visible = false
+miniPill.ZIndex = 80
+Instance.new("UICorner", miniPill).CornerRadius = UDim.new(1, 0)
+local mpScale = bindSpring(miniPill, nil, 1.06, 0.92)
+local mpStroke = Instance.new("UIStroke", miniPill)
+mpStroke.Color = Color3.fromRGB(52, 211, 153); mpStroke.Transparency = 0.25; mpStroke.Thickness = 1.2
+
+local mpDot = Instance.new("Frame", miniPill)
+mpDot.AnchorPoint = Vector2.new(0, 0.5); mpDot.Position = UDim2.new(0, 12, 0.5, 0); mpDot.Size = UDim2.fromOffset(8, 8)
+mpDot.BackgroundColor3 = Color3.fromRGB(52, 211, 153); mpDot.BorderSizePixel = 0; mpDot.ZIndex = 81
+Instance.new("UICorner", mpDot).CornerRadius = UDim.new(1, 0)
+
+local mpTxt = Instance.new("TextLabel", miniPill)
+mpTxt.Position = UDim2.fromOffset(26, 0); mpTxt.Size = UDim2.new(1, -34, 1, 0); mpTxt.BackgroundTransparency = 1
+mpTxt.Font = Enum.Font.GothamBold; mpTxt.TextSize = 11; mpTxt.TextColor3 = Color3.fromRGB(244, 246, 255)
+mpTxt.TextXAlignment = Enum.TextXAlignment.Left; mpTxt.Text = "PRIMAL SCOUT  [+]" ; mpTxt.ZIndex = 81
+
+local function setMenuOpen(openNow)
+    State.MenuOpen = (openNow == true)
+    if State.StealthHidden then
+        root.Visible = false
+        miniPill.Visible = false
+        return
+    end
+    if State.MenuOpen then
+        miniPill.Visible = false
+        root.Visible = true
+        rootScale.Scale = 0.86
+        root.BackgroundTransparency = 0.45
+        TweenService:Create(rootScale, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+        TweenService:Create(root, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { BackgroundTransparency = 0.04 }):Play()
+    else
+        TweenService:Create(rootScale, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.In), { Scale = 0.86 }):Play()
+        TweenService:Create(root, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.In), { BackgroundTransparency = 0.70 }):Play()
+        task.delay(0.18, function()
+            if not State.MenuOpen and not State.StealthHidden and State.Alive then
+                root.Visible = false
+                root.BackgroundTransparency = 0.04
+                miniPill.Visible = true
+                mpScale.Scale = 0.74
+                TweenService:Create(mpScale, TweenInfo.new(0.26, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+            end
+        end)
+    end
+end
+
+minBtn.MouseButton1Click:Connect(function() setMenuOpen(false) end)
+miniPill.MouseButton1Click:Connect(function() setMenuOpen(true) end)
 
 local closeBtn = Instance.new("TextButton", header)
 closeBtn.AnchorPoint = Vector2.new(1, 0.5); closeBtn.Position = UDim2.new(1, -10, 0.5, 0); closeBtn.Size = UDim2.fromOffset(22, 22)
@@ -1775,27 +1912,26 @@ Conns.keys = UserInputService.InputBegan:Connect(function(inp, gp)
         State.StealthHidden = not State.StealthHidden
         if State.StealthHidden then
             root.Visible = false
+            miniPill.Visible = false
             hideAllOverlays()
         else
-            root.Visible = State.MenuOpen
             if State.MenuOpen then
+                miniPill.Visible = false
+                root.Visible = true
                 rootScale.Scale = 0.88
                 TweenService:Create(rootScale, TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+            else
+                root.Visible = false
+                miniPill.Visible = true
+                mpScale.Scale = 0.78
+                TweenService:Create(mpScale, TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
             end
         end
         applySafeVisuals()
     elseif inp.KeyCode == Enum.KeyCode.RightShift then
         if State.StealthHidden then return end
-        State.MenuOpen = not State.MenuOpen
-        if State.MenuOpen then
-            root.Visible = true
-            rootScale.Scale = 0.88
-            TweenService:Create(rootScale, TweenInfo.new(0.26, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-            if State.ActiveTab == "Radar" then rebuildRadarList() end
-        else
-            TweenService:Create(rootScale, TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.In), { Scale = 0.88 }):Play()
-            task.delay(0.17, function() if not State.MenuOpen and State.Alive then root.Visible = false end end)
-        end
+        setMenuOpen(not State.MenuOpen)
+        if State.MenuOpen and State.ActiveTab == "Radar" then rebuildRadarList() end
     end
 end)
 
@@ -1941,8 +2077,12 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
         end
     end
 
-    -- Project 2D ESP Markers
+    -- Project 2D ESP Markers (Clean Name + Distance only — HP & Torpor go to Spyglass Target HUD!)
     local visibleBatch = {}
+    local centerScreen = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+    local bestAimTarget = nil
+    local bestAimDistPx = 165
+
     for _, item in ipairs(TrackedItems) do
         local pos = item.staticPos or getPartOrPivotPos(item.inst)
         if pos then
@@ -1958,9 +2098,86 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
                         dist = dist,
                         score = (isPin and 100000 or ((item.priority or 1) * 10000)) - dist,
                     })
+                    -- Pick creature/player closest to center crosshair for Spyglass HUD
+                    if item.isCreature and dist <= 450 then
+                        local pxDist = (Vector2.new(screenPt.X, screenPt.Y) - centerScreen).Magnitude
+                        if pxDist < bestAimDistPx then
+                            bestAimDistPx = pxDist
+                            bestAimTarget = { item = item, dist = dist }
+                        end
+                    end
                 end
             end
         end
+    end
+
+    -- Update Top-Center Spyglass Target HUD (HP + Torpor cleanly at top/draggable!)
+    local spyFocus = nil
+    if State.ShowHP or State.ShowTorpor then
+        if PinnedTarget and PinnedTarget.isCreature then
+            local pPos = PinnedTarget.staticPos or getPartOrPivotPos(PinnedTarget.inst)
+            if pPos then
+                spyFocus = { item = PinnedTarget, dist = (pPos - camPos).Magnitude }
+            end
+        end
+        if not spyFocus and bestAimTarget then
+            spyFocus = bestAimTarget
+        end
+        if spyFocus then
+            lastSpyTarget = spyFocus
+            lastSpySeenAt = os.clock()
+        elseif lastSpyTarget and (os.clock() - lastSpySeenAt) < 1.2 then
+            local pPos = lastSpyTarget.item.staticPos or getPartOrPivotPos(lastSpyTarget.item.inst)
+            if pPos then
+                spyFocus = { item = lastSpyTarget.item, dist = (pPos - camPos).Magnitude }
+            end
+        end
+    end
+
+    if spyFocus and spyFocus.item then
+        local sit = spyFocus.item
+        -- Refresh live HP & Torpor directly from instance each frame for instant feedback!
+        local liveHp, liveMaxHp = sit.hp, sit.maxHp
+        local liveTorp, liveMaxTorp = sit.torp or 0, sit.maxTorp or 0
+        if sit.inst and sit.inst.Parent and sit.inst:IsA("Model") then
+            liveHp, liveMaxHp = getCreatureHP(sit.inst)
+            liveTorp = tonumber(sit.inst:GetAttribute("Torpor")) or liveTorp
+            liveMaxTorp = tonumber(sit.inst:GetAttribute("MaxTorpor")) or liveMaxTorp
+        end
+
+        spyHud.Visible = true
+        spyStroke.Color = sit.color or Color3.fromRGB(251, 146, 60)
+        spyName.Text = sit.title
+        spyName.TextColor3 = sit.color or Color3.fromRGB(248, 250, 252)
+        spyMeta.Text = tostring(math.floor(spyFocus.dist)) .. "m"
+
+        if liveHp and liveMaxHp and liveMaxHp > 0 then
+            local pct = math.clamp(liveHp / liveMaxHp, 0, 1)
+            spyHpFill.Size = UDim2.new(pct, 0, 1, 0)
+            spyHpFill.BackgroundColor3 = hpColorForPct(pct)
+            spyHpTxt.Text = string.format("HP: %d / %d  (%d%%)", math.floor(liveHp), math.floor(liveMaxHp), math.floor(pct * 100))
+        else
+            spyHpFill.Size = UDim2.new(1, 0, 1, 0)
+            spyHpFill.BackgroundColor3 = Color3.fromRGB(34, 197, 94)
+            spyHpTxt.Text = "HP: FULL (Untouched)"
+        end
+
+        if liveMaxTorp and liveMaxTorp > 0 then
+            local tPct = math.clamp(liveTorp / liveMaxTorp, 0, 1)
+            spyTpBg.Visible = true
+            spyHud.Size = UDim2.fromOffset(368, 72)
+            spyTpFill.Size = UDim2.new(tPct, 0, 1, 0)
+            local ko = (tPct >= 0.98) or sit.isKO
+            spyTpFill.BackgroundColor3 = ko and Color3.fromRGB(232, 121, 249) or Color3.fromRGB(147, 51, 234)
+            spyTpTxt.Text = ko
+                and string.format("TORPOR: KO!  %d / %d", math.floor(liveTorp), math.floor(liveMaxTorp))
+                or string.format("TORPOR: %d / %d  (%d%%)", math.floor(liveTorp), math.floor(liveMaxTorp), math.floor(tPct * 100))
+        else
+            spyTpBg.Visible = false
+            spyHud.Size = UDim2.fromOffset(368, 52)
+        end
+    else
+        spyHud.Visible = false
     end
 
     if #visibleBatch > MAX_MARKERS then
@@ -1981,22 +2198,9 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
         local dStr = tostring(math.floor(entry.dist)) .. "m"
         mk.sub.Text = (it.sub ~= "") and (it.sub .. "  |  " .. dStr) or dStr
 
-        local hasHp = (it.hpPct ~= nil)
-        if hasHp then
-            mk.hpBg.Visible = true
-            mk.hpFill.Size = UDim2.new(it.hpPct, 0, 1, 0)
-            mk.hpFill.BackgroundColor3 = hpColorForPct(it.hpPct)
-        else
-            mk.hpBg.Visible = false
-        end
-
-        if it.torporPct then
-            mk.barBg.Visible = true
-            mk.barBg.Position = UDim2.new(0.5, 0, 0, hasHp and 41 or 35)
-            mk.barFill.Size = UDim2.new(it.torporPct, 0, 1, 0)
-        else
-            mk.barBg.Visible = false
-        end
+        -- Keep world markers clean & uncluttered (HP & Torpor are shown in Spyglass Target HUD!)
+        mk.hpBg.Visible = false
+        mk.barBg.Visible = false
     end
     for i = used + 1, MAX_MARKERS do
         MarkerPool[i].holder.Visible = false
