@@ -2,9 +2,24 @@
     "branch":  "main",
     "files":  [
                   {
-                      "size":  31408,
+                      "size":  45022,
                       "localPath":  "Hub.lua",
                       "remote":  "Hub.lua"
+                  },
+                  {
+                      "size":  121037,
+                      "localPath":  "KoYoX_UI.lua",
+                      "remote":  "KoYoX_UI.lua"
+                  },
+                  {
+                      "size":  17993,
+                      "localPath":  "KoYoX_WindAdapter.lua",
+                      "remote":  "KoYoX_WindAdapter.lua"
+                  },
+                  {
+                      "size":  28172,
+                      "localPath":  "KoYoX_RvxAdapter.lua",
+                      "remote":  "KoYoX_RvxAdapter.lua"
                   },
                   {
                       "size":  317962,
@@ -17,7 +32,7 @@
                       "remote":  "tools/ESP_Universal.lua"
                   },
                   {
-                      "size":  68376,
+                      "size":  69237,
                       "localPath":  "Extras/KoYoX_AI.lua",
                       "remote":  "tools/KoYoX_AI.lua"
                   },
@@ -112,41 +127,271 @@
                       "remote":  "games/BizarreStandForge/loader.lua"
                   },
                   {
-                      "size":  22378,
-                      "localPath":  "SuperheroMultiverse/01_core.lua",
-                      "remote":  "games/SuperheroMultiverse/01_core.lua"
-                  },
-                  {
-                      "size":  42621,
-                      "localPath":  "SuperheroMultiverse/02_features.lua",
-                      "remote":  "games/SuperheroMultiverse/02_features.lua"
-                  },
-                  {
-                      "size":  51754,
-                      "localPath":  "SuperheroMultiverse/03_ui.lua",
-                      "remote":  "games/SuperheroMultiverse/03_ui.lua"
-                  },
-                  {
-                      "size":  1,
-                      "localPath":  "SuperheroMultiverse/build.txt",
-                      "remote":  "games/SuperheroMultiverse/build.txt"
-                  },
-                  {
-                      "size":  11364,
-                      "localPath":  "SuperheroMultiverse/loader.lua",
-                      "remote":  "games/SuperheroMultiverse/loader.lua"
-                  },
-                  {
-                      "size":  2,
+                      "size":  4,
                       "localPath":  "PrimalEvolved/build.txt",
                       "remote":  "games/PrimalEvolved/build.txt"
                   },
                   {
-                      "size":  105245,
+                      "size":  59610,
                       "localPath":  "PrimalEvolved/loader.lua",
                       "remote":  "games/PrimalEvolved/loader.lua"
+                  },
+                  {
+                      "size":  2,
+                      "localPath":  "SpinAndHide/build.txt",
+                      "remote":  "games/SpinAndHide/build.txt"
+                  },
+                  {
+                      "size":  53704,
+                      "localPath":  "SpinAndHide/loader.lua",
+                      "remote":  "games/SpinAndHide/loader.lua"
+                  },
+                  {
+                      "size":  2,
+                      "localPath":  "BuildABoat/build.txt",
+                      "remote":  "games/BuildABoat/build.txt"
+                  },
+                  {
+                      "size":  15589,
+                      "localPath":  "BuildABoat/loader.lua",
+                      "remote":  "games/BuildABoat/loader.lua"
+                  },
+                  {
+                      "size":  1,
+                      "localPath":  "Brookhaven/build.txt",
+                      "remote":  "games/Brookhaven/build.txt"
+                  },
+                  {
+                      "size":  1363,
+                      "localPath":  "Brookhaven/loader.lua",
+                      "remote":  "games/Brookhaven/loader.lua"
+                  },
+                  {
+                      "size":  309827,
+                      "localPath":  "Brookhaven/module.lua",
+                      "remote":  "games/Brookhaven/module.lua"
+                  },
+                  {
+                      "size":  1,
+                      "localPath":  "Fisch/build.txt",
+                      "remote":  "games/Fisch/build.txt"
+                  },
+                  {
+                      "size":  1314,
+                      "localPath":  "Fisch/loader.lua",
+                      "remote":  "games/Fisch/loader.lua"
+                  },
+                  {
+                      "size":  28370,
+                      "localPath":  "Fisch/module.lua",
+                      "remote":  "games/Fisch/module.lua"
+                  },
+                  {
+                      "size":  1,
+                      "localPath":  "ISailueatarchiwa/build.txt",
+                      "remote":  "games/ISailueatarchiwa/build.txt"
+                  },
+                  {
+                      "size":  1383,
+                      "localPath":  "ISailueatarchiwa/loader.lua",
+                      "remote":  "games/ISailueatarchiwa/loader.lua"
+                  },
+                  {
+                      "size":  383451,
+                      "localPath":  "ISailueatarchiwa/module.lua",
+                      "remote":  "games/ISailueatarchiwa/module.lua"
+                  },
+                  {
+                      "size":  1,
+                      "localPath":  "MahanakhonRacing/build.txt",
+                      "remote":  "games/MahanakhonRacing/build.txt"
+                  },
+                  {
+                      "size":  1411,
+                      "localPath":  "MahanakhonRacing/loader.lua",
+                      "remote":  "games/MahanakhonRacing/loader.lua"
+                  },
+                  {
+                      "size":  535424,
+                      "localPath":  "MahanakhonRacing/module.lua",
+                      "remote":  "games/MahanakhonRacing/module.lua"
+                  },
+                  {
+                      "size":  1,
+                      "localPath":  "RiverHunter/build.txt",
+                      "remote":  "games/RiverHunter/build.txt"
+                  },
+                  {
+                      "size":  1369,
+                      "localPath":  "RiverHunter/loader.lua",
+                      "remote":  "games/RiverHunter/loader.lua"
+                  },
+                  {
+                      "size":  770281,
+                      "localPath":  "RiverHunter/module.lua",
+                      "remote":  "games/RiverHunter/module.lua"
+                  },
+                  {
+                      "size":  1,
+                      "localPath":  "SniperArena/build.txt",
+                      "remote":  "games/SniperArena/build.txt"
+                  },
+                  {
+                      "size":  1561,
+                      "localPath":  "SniperArena/loader.lua",
+                      "remote":  "games/SniperArena/loader.lua"
+                  },
+                  {
+                      "size":  84559,
+                      "localPath":  "SniperArena/module.lua",
+                      "remote":  "games/SniperArena/module.lua"
+                  },
+                  {
+                      "size":  1,
+                      "localPath":  "UrbanReload/build.txt",
+                      "remote":  "games/UrbanReload/build.txt"
+                  },
+                  {
+                      "size":  1366,
+                      "localPath":  "UrbanReload/loader.lua",
+                      "remote":  "games/UrbanReload/loader.lua"
+                  },
+                  {
+                      "size":  149962,
+                      "localPath":  "UrbanReload/module.lua",
+                      "remote":  "games/UrbanReload/module.lua"
+                  },
+                  {
+                      "size":  1,
+                      "localPath":  "EightBallDuels/build.txt",
+                      "remote":  "games/EightBallDuels/build.txt"
+                  },
+                  {
+                      "size":  1610,
+                      "localPath":  "EightBallDuels/loader.lua",
+                      "remote":  "games/EightBallDuels/loader.lua"
+                  },
+                  {
+                      "size":  37333,
+                      "localPath":  "EightBallDuels/module.lua",
+                      "remote":  "games/EightBallDuels/module.lua"
+                  },
+                  {
+                      "size":  3,
+                      "localPath":  "StandingUpright/build.txt",
+                      "remote":  "games/StandingUpright/build.txt"
+                  },
+                  {
+                      "size":  202010,
+                      "localPath":  "StandingUpright/loader.lua",
+                      "remote":  "games/StandingUpright/loader.lua"
+                  },
+                  {
+                      "size":  2,
+                      "localPath":  "RarestThaiWord/build.txt",
+                      "remote":  "games/RarestThaiWord/build.txt"
+                  },
+                  {
+                      "size":  87784,
+                      "localPath":  "RarestThaiWord/loader.lua",
+                      "remote":  "games/RarestThaiWord/loader.lua"
+                  },
+                  {
+                      "size":  119218,
+                      "localPath":  "RarestThaiWord/wordbank.lua",
+                      "remote":  "games/RarestThaiWord/wordbank.lua"
+                  },
+                  {
+                      "size":  1,
+                      "localPath":  "AmuletStreet/build.txt",
+                      "remote":  "games/AmuletStreet/build.txt"
+                  },
+                  {
+                      "size":  1587,
+                      "localPath":  "AmuletStreet/loader.lua",
+                      "remote":  "games/AmuletStreet/loader.lua"
+                  },
+                  {
+                      "size":  56320,
+                      "localPath":  "AmuletStreet/module.lua",
+                      "remote":  "games/AmuletStreet/module.lua"
+                  },
+                  {
+                      "size":  1,
+                      "localPath":  "KontaiNative/build.txt",
+                      "remote":  "games/KontaiNative/build.txt"
+                  },
+                  {
+                      "size":  1383,
+                      "localPath":  "KontaiNative/loader.lua",
+                      "remote":  "games/KontaiNative/loader.lua"
+                  },
+                  {
+                      "size":  309029,
+                      "localPath":  "KontaiNative/module.lua",
+                      "remote":  "games/KontaiNative/module.lua"
+                  },
+                  {
+                      "size":  1,
+                      "localPath":  "MurderMystery2/build.txt",
+                      "remote":  "games/MurderMystery2/build.txt"
+                  },
+                  {
+                      "size":  1365,
+                      "localPath":  "MurderMystery2/loader.lua",
+                      "remote":  "games/MurderMystery2/loader.lua"
+                  },
+                  {
+                      "size":  102786,
+                      "localPath":  "MurderMystery2/module.lua",
+                      "remote":  "games/MurderMystery2/module.lua"
+                  },
+                  {
+                      "size":  1,
+                      "localPath":  "PrisonLife/build.txt",
+                      "remote":  "games/PrisonLife/build.txt"
+                  },
+                  {
+                      "size":  1362,
+                      "localPath":  "PrisonLife/loader.lua",
+                      "remote":  "games/PrisonLife/loader.lua"
+                  },
+                  {
+                      "size":  105485,
+                      "localPath":  "PrisonLife/module.lua",
+                      "remote":  "games/PrisonLife/module.lua"
+                  },
+                  {
+                      "size":  1,
+                      "localPath":  "BladeBall/build.txt",
+                      "remote":  "games/BladeBall/build.txt"
+                  },
+                  {
+                      "size":  1639,
+                      "localPath":  "BladeBall/loader.lua",
+                      "remote":  "games/BladeBall/loader.lua"
+                  },
+                  {
+                      "size":  542490,
+                      "localPath":  "BladeBall/module.lua",
+                      "remote":  "games/BladeBall/module.lua"
+                  },
+                  {
+                      "size":  1,
+                      "localPath":  "NightsInTheForest/build.txt",
+                      "remote":  "games/NightsInTheForest/build.txt"
+                  },
+                  {
+                      "size":  1716,
+                      "localPath":  "NightsInTheForest/loader.lua",
+                      "remote":  "games/NightsInTheForest/loader.lua"
+                  },
+                  {
+                      "size":  582112,
+                      "localPath":  "NightsInTheForest/module.lua",
+                      "remote":  "games/NightsInTheForest/module.lua"
                   }
               ],
-    "version":  "v20261220-152546",
+    "version":  "v20261222-194139",
     "repo":  "Kyzxcv/KoYoX-Hub"
 }

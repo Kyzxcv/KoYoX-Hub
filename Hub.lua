@@ -1,768 +1,1434 @@
--- KoYoX Hub v5.0 · Fluid Visual Game Launcher + Universal Add-ons (by KoYoX)
--- Run in any game: loadfile("KoYoX/Hub.lua")()
+--====================================================================
+--  KOYOX HUB v6.1 | Kuromi Velvet Edition
+--  Run in any game: loadfile("KoYoX/Hub.lua")()
+--  Powered by KoYoX/KoYoX_UI.lua (Cozy Dark-Purple Pastel Engine)
+--  Hotkeys: [RightShift] Minimize to Bubble | [End] Silent Stealth Hide
+--====================================================================
 
-local Players            = game:GetService("Players")
-local TweenService       = game:GetService("TweenService")
-local UserInputService   = game:GetService("UserInputService")
-local RunService         = game:GetService("RunService")
-local CoreGui            = game:GetService("CoreGui")
+local Players = game:GetService("Players")
 local MarketplaceService = game:GetService("MarketplaceService")
+local HttpService = game:GetService("HttpService")
+local TeleportService = game:GetService("TeleportService")
+local Stats = game:GetService("Stats")
+local UserInputService = game:GetService("UserInputService")
 
-local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local LP = Players.LocalPlayer or Players.PlayerAdded:Wait()
 local env = (getgenv and getgenv()) or _G
+local START_TIME = os.clock()
 
--- 0. Safe Re-Execute Guard
+-- Clean up previous Hub instance on re-execute
 if env and type(env.__KOYOX_HUB_SHUTDOWN) == "function" then
-    pcall(env.__KOYOX_HUB_SHUTDOWN, true)
-    env.__KOYOX_HUB_SHUTDOWN = nil
+	pcall(env.__KOYOX_HUB_SHUTDOWN, true)
+	env.__KOYOX_HUB_SHUTDOWN = nil
+	task.wait(0.05)
 end
 
--- 1. Ensure KoYoX File Bridge is running
-local function ensureBridgeRunning()
-    if env and type(env.KOYOX_BRIDGE) == "table" and env.KOYOX_BRIDGE.Alive then
-        return true
-    end
-    for _, bridgePath in ipairs({ "KoYoX/FileBridge.lua", "FileBridge.lua" }) do
-        if loadfile and isfile and isfile(bridgePath) then
-            local fn, err = loadfile(bridgePath)
-            if fn then
-                local ok, rerr = pcall(fn)
-                if ok then return true else warn("[KoYoX Hub] Bridge error:", rerr) end
-            else
-                warn("[KoYoX Hub] Bridge compile error:", err)
-            end
-            break
-        end
-    end
-    return false
+-- Auto-start local FileBridge silently if installed on dev PC
+local bridgeOnline = (env and type(env.__AB_SHUTDOWN) == "function")
+if not bridgeOnline then
+	for _, bp in ipairs({ "KoYoX/FileBridge.lua", "FileBridge.lua" }) do
+		if loadfile and isfile and isfile(bp) then
+			local fn = loadfile(bp)
+			if fn then
+				task.spawn(function()
+					pcall(fn)
+				end)
+				bridgeOnline = true
+				break
+			end
+		end
+	end
 end
 
-local bridgeOnline = ensureBridgeRunning()
+-- Load Shared KoYoX UI Engine
+local KoYoXUI = nil
+for _, up in ipairs({ "KoYoX/KoYoX_UI.lua", "KoYoX_UI.lua" }) do
+	if loadfile and isfile and isfile(up) then
+		local fn, err = loadfile(up)
+		if fn then
+			local ok, res = pcall(fn)
+			if ok and type(res) == "table" and type(res.CreateWindow) == "function" then
+				KoYoXUI = res
+				break
+			else
+				warn("[KoYoX Hub] KoYoX_UI load error: " .. tostring(res))
+			end
+		else
+			warn("[KoYoX Hub] KoYoX_UI compile error: " .. tostring(err))
+		end
+	end
+end
+if not KoYoXUI then
+	warn("[KoYoX Hub] Missing KoYoX/KoYoX_UI.lua!")
+	return
+end
 
--- 2. Supported KoYoX Games Registry
+-- ====================================================================
+-- Supported Games Registry (22 Maps Ready)
+-- ====================================================================
 local GAMES = {
-    {
-        id = "StandupRight",
-        name = "Stand Upright: Rebooted",
-        subtitle = "Auto Farm · Raid 150/250 · Auto Roll · Boss",
-        loaders = { "KoYoX/StandupRight/loader.lua", "StandupRight/loader.lua" },
-        thumbPlaceId = 79070707491866,
-        placeIds = { [79070707491866] = true, [113146341926613] = true },
-        gameIds  = {},
-        keywords = { "stand upright" },
-        shutdownKey = "__SUR_SHUTDOWN",
-        accent = Color3.fromRGB(16, 185, 129),
-    },
-    {
-        id = "ShinobiOrigins",
-        name = "Shinobi Origins",
-        subtitle = "Auto Quest · Lock-On · Kuromu · Auto Roll",
-        loaders = { "KoYoX/ShinobiOrigins/loader.lua", "ShinobiOrigins/loader.lua" },
-        thumbPlaceId = 134359460940511,
-        placeIds = { [134359460940511] = true },
-        gameIds  = {},
-        keywords = { "shinobi origins" },
-        shutdownKey = "__SO_SHUTDOWN",
-        accent = Color3.fromRGB(14, 165, 233),
-    },
-    {
-        id = "BizarreStandForge",
-        name = "+1 Bizarre Stand Forge",
-        subtitle = "Auto Stage · Auto Forge · Auto Rebirth · Collect",
-        loaders = { "KoYoX/BizarreStandForge/loader.lua", "BizarreStandForge/loader.lua" },
-        thumbPlaceId = 82792628252709,
-        placeIds = { [82792628252709] = true },
-        gameIds  = { [10778555881] = true },
-        keywords = { "bizarre stand forge", "stand forge" },
-        shutdownKey = "__BSF_SHUTDOWN",
-        accent = Color3.fromRGB(168, 85, 247),
-    },
-    {
-        id = "SuperheroMultiverse",
-        name = "Superhero Multiverse",
-        subtitle = "Auto Level Farm · Auto Roll Power · Safe Travel",
-        loaders = { "KoYoX/SuperheroMultiverse/loader.lua", "SuperheroMultiverse/loader.lua" },
-        thumbPlaceId = 117857167497213,
-        placeIds = { [117857167497213] = true },
-        gameIds  = { [9877174789] = true },
-        keywords = { "superhero multiverse" },
-        shutdownKey = "__SM_SHUTDOWN",
-        accent = Color3.fromRGB(244, 63, 94),
-    },
-    {
-        id = "PrimalEvolved",
-        name = "PRIMAL: Evolved Clover",
-        subtitle = "100% Safe Read-Only Dino ESP · Torpor · Nests · Drops",
-        loaders = { "KoYoX/PrimalEvolved/loader.lua", "PrimalEvolved/loader.lua" },
-        thumbPlaceId = 125045292314887,
-        placeIds = { [125045292314887] = true },
-        gameIds  = { [10775092853] = true },
-        keywords = { "primal", "evolved clover" },
-        shutdownKey = "__KOYOX_PRIMAL_SHUTDOWN",
-        accent = Color3.fromRGB(251, 146, 60),
-    },
+	{
+		id = "StandupRight",
+		name = "Stand Upright: Rebooted",
+		subtitle = "Auto Farm  |  Raid 150/250  |  Auto Roll",
+		loaders = { "KoYoX/StandupRight/loader.lua", "StandupRight/loader.lua" },
+		thumbPlaceId = 79070707491866,
+		placeIds = { [79070707491866] = true, [113146341926613] = true },
+		gameIds = {},
+		keywords = { "stand upright" },
+		shutdownKey = "__SUR_SHUTDOWN",
+		accent = Color3.fromRGB(134, 240, 196),
+	},
+	{
+		id = "ShinobiOrigins",
+		name = "Shinobi Origins",
+		subtitle = "Auto Quest  |  Lock-On  |  Kuromu  |  Roll",
+		loaders = { "KoYoX/ShinobiOrigins/loader.lua", "ShinobiOrigins/loader.lua" },
+		thumbPlaceId = 134359460940511,
+		placeIds = { [134359460940511] = true },
+		gameIds = {},
+		keywords = { "shinobi origins" },
+		shutdownKey = "__SO_SHUTDOWN",
+		accent = Color3.fromRGB(140, 224, 255),
+	},
+	{
+		id = "BizarreStandForge",
+		name = "+1 Bizarre Stand Forge",
+		subtitle = "Auto Stage  |  Auto Forge  |  Rebirth",
+		loaders = { "KoYoX/BizarreStandForge/loader.lua", "BizarreStandForge/loader.lua" },
+		thumbPlaceId = 82792628252709,
+		placeIds = { [82792628252709] = true },
+		gameIds = { [10778555881] = true },
+		keywords = { "bizarre stand forge", "stand forge" },
+		shutdownKey = "__BSF_SHUTDOWN",
+		accent = Color3.fromRGB(192, 155, 255),
+	},
+	{
+		id = "PrimalEvolved",
+		name = "PRIMAL: Evolved Clover",
+		subtitle = "Safe Read-Only Dino ESP  |  Torpor  |  Ores",
+		loaders = { "KoYoX/PrimalEvolved/loader.lua", "PrimalEvolved/loader.lua" },
+		thumbPlaceId = 125045292314887,
+		placeIds = { [125045292314887] = true },
+		gameIds = { [10775092853] = true },
+		keywords = { "primal", "evolved clover" },
+		shutdownKey = "__KOYOX_PRIMAL_SHUTDOWN",
+		accent = Color3.fromRGB(255, 184, 130),
+	},
+	{
+		id = "SpinAndHide",
+		name = "Spin and Hide",
+		subtitle = "Smart Role ESP  |  Radar  |  Medkits  |  Guns",
+		loaders = { "KoYoX/SpinAndHide/loader.lua", "SpinAndHide/loader.lua" },
+		thumbPlaceId = 122378709558996,
+		placeIds = { [122378709558996] = true },
+		gameIds = { [10775439496] = true },
+		keywords = { "spin and hide", "spin & hide" },
+		shutdownKey = "__KOYOX_SH_SHUTDOWN",
+		accent = Color3.fromRGB(255, 143, 196),
+	},
+	{
+		id = "BuildABoat",
+		name = "Build A Boat For Treasure",
+		subtitle = "Auto Gold Farm 1-10  |  Auto Claim  |  Stats HUD",
+		loaders = { "KoYoX/BuildABoat/loader.lua", "BuildABoat/loader.lua" },
+		thumbPlaceId = 537413528,
+		placeIds = { [537413528] = true },
+		gameIds = { [210851291] = true },
+		keywords = { "build a boat" },
+		shutdownKey = "__KOYOX_BABFT_SHUTDOWN",
+		accent = Color3.fromRGB(255, 224, 130),
+	},
+	{
+		id = "Brookhaven",
+		name = "Brookhaven RP",
+		subtitle = "Music Library  |  Player Tools  |  Protections",
+		loaders = { "KoYoX/Brookhaven/loader.lua", "Brookhaven/loader.lua" },
+		thumbPlaceId = 4924922222,
+		placeIds = { [4924922222] = true },
+		gameIds = {},
+		keywords = { "brookhaven" },
+		shutdownKey = "__KOYOX_BROOK_SHUTDOWN",
+		accent = Color3.fromRGB(165, 224, 255),
+	},
+	{
+		id = "Fisch",
+		name = "Fisch",
+		subtitle = "Auto Fish  |  Auto Sell  |  Island Teleport",
+		loaders = { "KoYoX/Fisch/loader.lua", "Fisch/loader.lua" },
+		thumbPlaceId = 16732694052,
+		placeIds = { [16732694052] = true },
+		gameIds = {},
+		keywords = { "fisch" },
+		shutdownKey = "__KOYOX_FISCH_SHUTDOWN",
+		accent = Color3.fromRGB(128, 232, 220),
+	},
+	{
+		id = "ISailueatarchiwa",
+		name = "Lineage I (Sailueatarchiwa)",
+		subtitle = "Movement  |  FPS Booster  |  Player Utility",
+		loaders = { "KoYoX/ISailueatarchiwa/loader.lua", "ISailueatarchiwa/loader.lua" },
+		thumbPlaceId = 77747658251236,
+		placeIds = { [77747658251236] = true, [104761395312874] = true },
+		gameIds = {},
+		keywords = { "sailueat", "archiwa", "lineage" },
+		shutdownKey = "__KOYOX_LINEAGE_SHUTDOWN",
+		accent = Color3.fromRGB(255, 168, 178),
+	},
+	{
+		id = "MahanakhonRacing",
+		name = "Mahanakhon Racing",
+		subtitle = "Auto Mechanic  |  Kaitun  |  ECU Tune  |  Shop",
+		loaders = { "KoYoX/MahanakhonRacing/loader.lua", "MahanakhonRacing/loader.lua" },
+		thumbPlaceId = 104549080643413,
+		placeIds = { [104549080643413] = true },
+		gameIds = { [10771935715] = true },
+		keywords = { "mahanakhon" },
+		shutdownKey = "__KOYOX_MAHANAKHON_SHUTDOWN",
+		accent = Color3.fromRGB(255, 198, 128),
+	},
+	{
+		id = "RiverHunter",
+		name = "River Hunter",
+		subtitle = "Auto Fish  |  Boats  |  Aquarium  |  Boss  |  ESP",
+		loaders = { "KoYoX/RiverHunter/loader.lua", "RiverHunter/loader.lua" },
+		thumbPlaceId = 92700843475315,
+		placeIds = { [92700843475315] = true },
+		gameIds = { [10774769300] = true },
+		keywords = { "river hunter" },
+		shutdownKey = "__KOYOX_RIVER_SHUTDOWN",
+		accent = Color3.fromRGB(145, 240, 215),
+	},
+	{
+		id = "SniperArena",
+		name = "Sniper Arena",
+		subtitle = "ESP  |  Combat Tools  |  Skins  |  Keybinds",
+		loaders = { "KoYoX/SniperArena/loader.lua", "SniperArena/loader.lua" },
+		thumbPlaceId = 9534705677,
+		placeIds = { [9534705677] = true },
+		gameIds = { [9534705677] = true },
+		keywords = { "sniper arena" },
+		shutdownKey = "__KOYOX_SNIPER_SHUTDOWN",
+		accent = Color3.fromRGB(245, 148, 214),
+	},
+	{
+		id = "UrbanReload",
+		name = "Urban Reload",
+		subtitle = "ESP  |  HUD  |  Cases  |  Auto Farm",
+		loaders = { "KoYoX/UrbanReload/loader.lua", "UrbanReload/loader.lua" },
+		thumbPlaceId = 84448037861644,
+		placeIds = { [84448037861644] = true },
+		gameIds = {},
+		keywords = { "urban reload" },
+		shutdownKey = "__KOYOX_URBAN_SHUTDOWN",
+		accent = Color3.fromRGB(190, 172, 255),
+	},
+	{
+		id = "EightBallDuels",
+		name = "8 Ball Duels",
+		subtitle = "3D Guide Lines  |  Auto Aim  |  Auto Shoot",
+		loaders = { "KoYoX/EightBallDuels/loader.lua", "EightBallDuels/loader.lua" },
+		thumbPlaceId = 116921506811323,
+		placeIds = { [116921506811323] = true },
+		gameIds = {},
+		keywords = { "8 ball", "eight ball", "pool" },
+		shutdownKey = "__KOYOX_8BALL_SHUTDOWN",
+		accent = Color3.fromRGB(145, 238, 195),
+	},
+	{
+		id = "StandingUpright",
+		name = "Standing Upright",
+		subtitle = "PvE Farm & Mastery  |  Item/Rift ESP  |  Auto Roll",
+		loaders = { "KoYoX/StandingUpright/loader.lua", "StandingUpright/loader.lua" },
+		thumbPlaceId = 134860264068285,
+		placeIds = { [134860264068285] = true },
+		gameIds = { [10764521038] = true },
+		keywords = { "standing upright" },
+		shutdownKey = "__KOYOX_SU_SHUTDOWN",
+		accent = Color3.fromRGB(255, 165, 215),
+	},
+	{
+		id = "RarestThaiWord",
+		name = "Rarest Thai Word",
+		subtitle = "117-Topic Rare Word Helper  |  Word Bank Viewer  |  Fast AFK  |  AI",
+		loaders = { "KoYoX/RarestThaiWord/loader.lua", "RarestThaiWord/loader.lua" },
+		thumbPlaceId = 119866158411639,
+		placeIds = { [119866158411639] = true },
+		gameIds = { [10776383589] = true },
+		keywords = { "rarest thai word" },
+		shutdownKey = "__KOYOX_RTW_SHUTDOWN",
+		accent = Color3.fromRGB(255, 204, 72),
+	},
+	{
+		id = "AmuletStreet",
+		name = "Amulet Street (ถนนพระเครื่อง)",
+		subtitle = "Auto Amulet  |  Tomb Excavation  |  Market  |  Teleport",
+		loaders = { "KoYoX/AmuletStreet/loader.lua", "AmuletStreet/loader.lua" },
+		thumbPlaceId = 116750055341696,
+		placeIds = { [116750055341696] = true },
+		gameIds = {},
+		keywords = { "amulet street", "amulet road", "ถนนพระเครื่อง" },
+		shutdownKey = "__KOYOX_AMULET_SHUTDOWN",
+		accent = Color3.fromRGB(255, 212, 118),
+	},
+	{
+		id = "KontaiNative",
+		name = "Native Southerner (คนใต้เนทีฟ)",
+		subtitle = "Auto Fish  |  Rubber Farm  |  Boats  |  Market  |  Teleport",
+		loaders = { "KoYoX/KontaiNative/loader.lua", "KontaiNative/loader.lua" },
+		thumbPlaceId = 129481103505596,
+		placeIds = { [129481103505596] = true },
+		gameIds = {},
+		keywords = { "native southerner", "คนใต้เนทีฟ", "kontai" },
+		shutdownKey = "__KOYOX_KONTAI_SHUTDOWN",
+		accent = Color3.fromRGB(122, 232, 186),
+	},
+	{
+		id = "MurderMystery2",
+		name = "Murder Mystery 2",
+		subtitle = "Role ESP  |  Coin Farm  |  Sheriff/Murderer  |  Teleport",
+		loaders = { "KoYoX/MurderMystery2/loader.lua", "MurderMystery2/loader.lua" },
+		thumbPlaceId = 142823291,
+		placeIds = { [142823291] = true },
+		gameIds = {},
+		keywords = { "murder mystery 2", "mm2" },
+		shutdownKey = "__KOYOX_MM2_SHUTDOWN",
+		accent = Color3.fromRGB(255, 118, 142),
+	},
+	{
+		id = "PrisonLife",
+		name = "Prison Life",
+		subtitle = "Gun Mods  |  Combat  |  Arrest/Kill Aura  |  Teleports",
+		loaders = { "KoYoX/PrisonLife/loader.lua", "PrisonLife/loader.lua" },
+		thumbPlaceId = 155615604,
+		placeIds = { [155615604] = true },
+		gameIds = {},
+		keywords = { "prison life" },
+		shutdownKey = "__KOYOX_PRISON_SHUTDOWN",
+		accent = Color3.fromRGB(142, 198, 255),
+	},
+	{
+		id = "BladeBall",
+		name = "Blade Ball",
+		subtitle = "Auto Parry  |  Auto Spam  |  Curve Control  |  Ability ESP",
+		loaders = { "KoYoX/BladeBall/loader.lua", "BladeBall/loader.lua" },
+		thumbPlaceId = 13772394625,
+		placeIds = { [13772394625] = true },
+		gameIds = { [4777817887] = true },
+		keywords = { "blade ball" },
+		shutdownKey = "__KOYOX_BLADEBALL_SHUTDOWN",
+		accent = Color3.fromRGB(255, 138, 206),
+	},
+	{
+		id = "NightsInTheForest",
+		name = "99 Nights in the Forest",
+		subtitle = "Auto Survival  |  Item/Mob ESP  |  Combat  |  Teleports",
+		loaders = { "KoYoX/NightsInTheForest/loader.lua", "NightsInTheForest/loader.lua" },
+		thumbPlaceId = 79546208627805,
+		placeIds = { [79546208627805] = true, [126509999114328] = true },
+		gameIds = {},
+		keywords = { "99 nights", "nights in the forest" },
+		shutdownKey = "__KOYOX_99NIGHTS_SHUTDOWN",
+		accent = Color3.fromRGB(162, 236, 174),
+	},
 }
 
-local function getCurrentGameName()
-    local ok, info = pcall(MarketplaceService.GetProductInfo, MarketplaceService, game.PlaceId)
-    if ok and type(info) == "table" and type(info.Name) == "string" and info.Name ~= "" then
-        return info.Name
-    end
-    return "Place " .. tostring(game.PlaceId)
+local currentGameName = "Place " .. tostring(game.PlaceId)
+do
+	local ok, info = pcall(MarketplaceService.GetProductInfo, MarketplaceService, game.PlaceId)
+	if ok and type(info) == "table" and type(info.Name) == "string" and info.Name ~= "" then
+		currentGameName = info.Name
+	end
 end
-
-local currentGameName = getCurrentGameName()
 
 local function isGameMatched(g)
-    local pid, gid = game.PlaceId, game.GameId
-    if g.placeIds[pid] or g.gameIds[gid] then return true end
-    local low = string.lower(currentGameName)
-    for _, kw in ipairs(g.keywords) do
-        if string.find(low, kw, 1, true) then return true end
-    end
-    return false
+	local pid, gid = game.PlaceId, game.GameId
+	if g.placeIds[pid] or g.gameIds[gid] then
+		return true
+	end
+	local low = string.lower(currentGameName)
+	for _, kw in ipairs(g.keywords) do
+		if string.find(low, kw, 1, true) then
+			return true
+		end
+	end
+	return false
 end
 
-local function isScriptRunning(shutdownKey)
-    return env ~= nil and shutdownKey ~= nil and type(env[shutdownKey]) == "function"
+local function isScriptRunning(sdKey)
+	return env ~= nil and type(env[sdKey]) == "function"
 end
 
-local function runFileAsync(paths, label)
-    local foundPath = nil
-    for _, p in ipairs(paths) do
-        if isfile and isfile(p) then foundPath = p; break end
-    end
-    if not foundPath or not loadfile then
-        warn("[KoYoX Hub] Missing file for", label)
-        return false
-    end
-    local fn, err = loadfile(foundPath)
-    if not fn then
-        warn("[KoYoX Hub] Compile error in", foundPath, ":", err)
-        return false
-    end
-    task.spawn(function()
-        if type(setthreadidentity) == "function" then pcall(setthreadidentity, 8) end
-        local ok, rerr = pcall(fn)
-        if not ok then warn("[KoYoX Hub] Runtime error in", label, ":", rerr) end
-    end)
-    return true
+local function runFileAsync(paths, label, onErr)
+	local found = nil
+	for _, p in ipairs(paths) do
+		if isfile and isfile(p) then
+			found = p
+			break
+		end
+	end
+	if not found or not loadfile then
+		if onErr then
+			onErr("File not found: " .. tostring(paths[1]))
+		end
+		return false
+	end
+	local fn, err = loadfile(found)
+	if not fn then
+		if onErr then
+			onErr("Load error: " .. tostring(err))
+		end
+		return false
+	end
+	task.spawn(function()
+		local ok, rErr = pcall(fn)
+		if not ok then
+			warn("[KoYoX Hub] " .. tostring(label) .. " error: " .. tostring(rErr))
+		end
+	end)
+	return true
 end
 
--- Fluid Tactile Spring Helper (Hover + Press Bounce on any GuiButton)
-local function bindSpring(btn, targetScaleObj, hoverScale, pressScale)
-    local sc = targetScaleObj or btn:FindFirstChildOfClass("UIScale")
-    if not sc then
-        sc = Instance.new("UIScale")
-        sc.Scale = 1
-        sc.Parent = btn
-    end
-    local hS = hoverScale or 1.03
-    local pS = pressScale or 0.96
-    local hovering = false
-
-    btn.MouseEnter:Connect(function()
-        hovering = true
-        TweenService:Create(sc, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Scale = hS }):Play()
-    end)
-    btn.MouseLeave:Connect(function()
-        hovering = false
-        TweenService:Create(sc, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
-    end)
-    btn.MouseButton1Down:Connect(function()
-        TweenService:Create(sc, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = pS }):Play()
-    end)
-    btn.MouseButton1Up:Connect(function()
-        TweenService:Create(sc, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = hovering and hS or 1.0 }):Play()
-    end)
-    return sc
-end
-
--- ==========================================
--- 3. Fluid Glassmorphic KoYoX Hub v5.0 UI
--- ==========================================
-local okGh, gh = pcall(function() return env and env.gethui and env.gethui() end)
-local parentGui = (okGh and gh) or CoreGui or LocalPlayer:WaitForChild("PlayerGui")
-
-local oldHub = parentGui:FindFirstChild("KoYoX_HubSelector")
-if oldHub then pcall(function() oldHub:Destroy() end) end
-
-local Conns = {}
-local alive = true
-local closing = false
-
-local sg = Instance.new("ScreenGui")
-sg.Name = "KoYoX_HubSelector"
-sg.IgnoreGuiInset = true
-sg.ResetOnSpawn = false
-sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-sg.DisplayOrder = 2147482900
-sg.Parent = parentGui
-
--- Subtle Dimmer Backdrop (fades smoothly)
-local backdrop = Instance.new("Frame", sg)
-backdrop.Size = UDim2.fromScale(1, 1)
-backdrop.BackgroundColor3 = Color3.fromRGB(5, 6, 12)
-backdrop.BackgroundTransparency = 1
-backdrop.BorderSizePixel = 0
-TweenService:Create(backdrop, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { BackgroundTransparency = 0.52 }):Play()
-
--- Main Window Frame
-local win = Instance.new("Frame", sg)
-win.Name = "LauncherMain"
-win.AnchorPoint = Vector2.new(0.5, 0.5)
-win.Position = UDim2.new(0.5, 0, 0.53, 0)
-win.Size = UDim2.fromOffset(700, 496)
-win.BackgroundColor3 = Color3.fromRGB(11, 13, 22)
-win.BackgroundTransparency = 0.03
-win.BorderSizePixel = 0
-win.ClipsDescendants = true
-win.Active = true
-Instance.new("UICorner", win).CornerRadius = UDim.new(0, 16)
-
-local winScale = Instance.new("UIScale", win)
-winScale.Scale = 0.90
-
--- Smooth Entrance Tween
-TweenService:Create(winScale, TweenInfo.new(0.36, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-TweenService:Create(win, TweenInfo.new(0.34, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = UDim2.fromScale(0.5, 0.5) }):Play()
-
-local winStroke = Instance.new("UIStroke", win)
-winStroke.Color = Color3.fromRGB(168, 85, 247)
-winStroke.Thickness = 1.4
-winStroke.Transparency = 0.25
-
-local winGrad = Instance.new("UIGradient", winStroke)
-winGrad.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0.0, Color3.fromRGB(192, 132, 252)),
-    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(99, 102, 241)),
-    ColorSequenceKeypoint.new(1.0, Color3.fromRGB(56, 189, 248)),
-})
-
--- Top Animated Aurora Stripe (2px)
-local auroraBar = Instance.new("Frame", win)
-auroraBar.Size = UDim2.new(1, 0, 0, 2)
-auroraBar.BorderSizePixel = 0
-auroraBar.BackgroundColor3 = Color3.new(1, 1, 1)
-local auroraGrad = Instance.new("UIGradient", auroraBar)
-auroraGrad.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0.0, Color3.fromRGB(168, 85, 247)),
-    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(99, 102, 241)),
-    ColorSequenceKeypoint.new(1.0, Color3.fromRGB(56, 189, 248)),
-})
-
-Conns.gradAnim = RunService.RenderStepped:Connect(function(dt)
-    if not alive then return end
-    winGrad.Rotation = (winGrad.Rotation + dt * 32) % 360
-    auroraGrad.Offset = Vector2.new(((auroraGrad.Offset.X + dt * 0.35 + 1) % 2) - 1, 0)
-end)
-
-local function shutdownHub(instant)
-    if not alive or closing then return end
-    closing = true
-    if instant then
-        alive = false
-        for _, c in pairs(Conns) do pcall(function() c:Disconnect() end) end
-        table.clear(Conns)
-        if sg and sg.Parent then pcall(function() sg:Destroy() end) end
-        return
-    end
-    TweenService:Create(winScale, TweenInfo.new(0.20, Enum.EasingStyle.Quint, Enum.EasingDirection.In), { Scale = 0.90 }):Play()
-    TweenService:Create(win, TweenInfo.new(0.20, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
-        Position = UDim2.new(win.Position.X.Scale, win.Position.X.Offset, win.Position.Y.Scale + 0.025, win.Position.Y.Offset),
-        BackgroundTransparency = 1,
-    }):Play()
-    TweenService:Create(backdrop, TweenInfo.new(0.20, Enum.EasingStyle.Quint, Enum.EasingDirection.In), { BackgroundTransparency = 1 }):Play()
-    task.delay(0.22, function()
-        alive = false
-        for _, c in pairs(Conns) do pcall(function() c:Disconnect() end) end
-        table.clear(Conns)
-        if sg and sg.Parent then pcall(function() sg:Destroy() end) end
-    end)
-end
-if env then env.__KOYOX_HUB_SHUTDOWN = shutdownHub end
-
--- Header Bar (60px, Draggable)
-local header = Instance.new("Frame", win)
-header.Position = UDim2.fromOffset(0, 2)
-header.Size = UDim2.new(1, 0, 0, 58)
-header.BackgroundColor3 = Color3.fromRGB(16, 19, 32)
-header.BorderSizePixel = 0
-
-local hdrLine = Instance.new("Frame", header)
-hdrLine.Position = UDim2.new(0, 0, 1, -1)
-hdrLine.Size = UDim2.new(1, 0, 0, 1)
-hdrLine.BackgroundColor3 = Color3.new(1, 1, 1)
-hdrLine.BackgroundTransparency = 0.92
-hdrLine.BorderSizePixel = 0
-
-local logoOffset = 20
-do
-    local assetFn = env and (env.getcustomasset or env.getsynasset)
-    local logoUri = nil
-    if type(assetFn) == "function" and isfile then
-        for _, lp in ipairs({ "KoYoX/koyox_logo.png", "KoYoX/ShinobiOrigins/koyox_logo.png", "KoYoX/StandupRight/koyox_logo.png" }) do
-            if isfile(lp) then
-                local okU, u = pcall(assetFn, lp)
-                if okU and type(u) == "string" and u ~= "" then logoUri = u; break end
-            end
-        end
-    end
-    if logoUri then
-        local img = Instance.new("ImageLabel", header)
-        img.Position = UDim2.fromOffset(16, 11)
-        img.Size = UDim2.fromOffset(66, 36)
-        img.BackgroundTransparency = 1
-        img.Image = logoUri
-        img.ScaleType = Enum.ScaleType.Fit
-        logoOffset = 90
-    end
-end
-
-local titleLbl = Instance.new("TextLabel", header)
-titleLbl.Position = UDim2.fromOffset(logoOffset, 10)
-titleLbl.Size = UDim2.fromOffset(132, 20)
-titleLbl.BackgroundTransparency = 1
-titleLbl.Font = Enum.Font.GothamBlack
-titleLbl.Text = "KOYOX HUB"
-titleLbl.TextColor3 = Color3.fromRGB(244, 246, 255)
-titleLbl.TextSize = 16
-titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-
-local verPill = Instance.new("TextLabel", header)
-verPill.Position = UDim2.fromOffset(logoOffset + 106, 12)
-verPill.Size = UDim2.fromOffset(36, 16)
-verPill.BackgroundColor3 = Color3.fromRGB(139, 92, 246)
-verPill.BackgroundTransparency = 0.2
-verPill.Font = Enum.Font.GothamBold
-verPill.TextSize = 9
-verPill.TextColor3 = Color3.fromRGB(237, 233, 254)
-verPill.Text = "v5.0"
-Instance.new("UICorner", verPill).CornerRadius = UDim.new(0, 5)
-
-local subLbl = Instance.new("TextLabel", header)
-subLbl.Position = UDim2.fromOffset(logoOffset, 32)
-subLbl.Size = UDim2.new(1, -logoOffset - 175, 0, 16)
-subLbl.BackgroundTransparency = 1
-subLbl.Font = Enum.Font.Gotham
-subLbl.Text = string.format("Current Map: %s  ·  PlaceId: %d", currentGameName, game.PlaceId)
-subLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
-subLbl.TextSize = 11
-subLbl.TextTruncate = Enum.TextTruncate.AtEnd
-subLbl.TextXAlignment = Enum.TextXAlignment.Left
-
--- Status Pill (BRIDGE ONLINE for dev machine, CLOUD READY for friends)
-local brPill = Instance.new("Frame", header)
-brPill.AnchorPoint = Vector2.new(1, 0.5)
-brPill.Position = UDim2.new(1, -54, 0.5, 0)
-brPill.Size = UDim2.fromOffset(108, 22)
-brPill.BackgroundColor3 = bridgeOnline and Color3.fromRGB(20, 48, 38) or Color3.fromRGB(24, 34, 58)
-brPill.BorderSizePixel = 0
-Instance.new("UICorner", brPill).CornerRadius = UDim.new(1, 0)
-local brStroke = Instance.new("UIStroke", brPill)
-brStroke.Color = bridgeOnline and Color3.fromRGB(34, 197, 94) or Color3.fromRGB(56, 189, 248)
-brStroke.Transparency = 0.50
-
-local brDot = Instance.new("Frame", brPill)
-brDot.AnchorPoint = Vector2.new(0, 0.5)
-brDot.Position = UDim2.new(0, 9, 0.5, 0)
-brDot.Size = UDim2.fromOffset(6, 6)
-brDot.BackgroundColor3 = bridgeOnline and Color3.fromRGB(74, 222, 128) or Color3.fromRGB(56, 189, 248)
-brDot.BorderSizePixel = 0
-Instance.new("UICorner", brDot).CornerRadius = UDim.new(1, 0)
-
-local brTxt = Instance.new("TextLabel", brPill)
-brTxt.Position = UDim2.fromOffset(20, 0)
-brTxt.Size = UDim2.new(1, -24, 1, 0)
-brTxt.BackgroundTransparency = 1
-brTxt.Font = Enum.Font.GothamBold
-brTxt.TextSize = 9
-brTxt.TextColor3 = bridgeOnline and Color3.fromRGB(74, 222, 128) or Color3.fromRGB(125, 211, 252)
-brTxt.TextXAlignment = Enum.TextXAlignment.Left
-brTxt.Text = bridgeOnline and "BRIDGE ONLINE" or "CLOUD READY"
-
-local closeBtn = Instance.new("TextButton", header)
-closeBtn.AnchorPoint = Vector2.new(1, 0.5)
-closeBtn.Position = UDim2.new(1, -16, 0.5, 0)
-closeBtn.Size = UDim2.fromOffset(28, 28)
-closeBtn.BackgroundColor3 = Color3.fromRGB(34, 38, 56)
-closeBtn.Text = "×"
-closeBtn.TextColor3 = Color3.fromRGB(226, 232, 240)
-closeBtn.Font = Enum.Font.GothamBold
-closeBtn.TextSize = 17
-closeBtn.AutoButtonColor = false
-closeBtn.BorderSizePixel = 0
-Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 8)
-bindSpring(closeBtn, nil, 1.08, 0.92)
-closeBtn.MouseEnter:Connect(function()
-    TweenService:Create(closeBtn, TweenInfo.new(0.15), { BackgroundColor3 = Color3.fromRGB(220, 38, 38) }):Play()
-end)
-closeBtn.MouseLeave:Connect(function()
-    TweenService:Create(closeBtn, TweenInfo.new(0.15), { BackgroundColor3 = Color3.fromRGB(34, 38, 56) }):Play()
-end)
-closeBtn.MouseButton1Click:Connect(function() shutdownHub(false) end)
-
--- Draggable Header
-do
-    local dragging, dragStart, startPos
-    header.InputBegan:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-            dragging = true; dragStart = inp.Position; startPos = win.Position
-        end
-    end)
-    Conns.dragMove = UserInputService.InputChanged:Connect(function(inp)
-        if dragging and inp.UserInputType == Enum.UserInputType.MouseMovement then
-            local d = inp.Position - dragStart
-            win.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-        end
-    end)
-    Conns.dragEnd = UserInputService.InputEnded:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
-    end)
-end
-
--- ==========================================
--- Scrollable 2-Column Visual Game Cards Grid
--- ==========================================
-local gridHolder = Instance.new("ScrollingFrame", win)
-gridHolder.Name = "GameGrid"
-gridHolder.Position = UDim2.fromOffset(18, 72)
-gridHolder.Size = UDim2.new(1, -36, 0, 306)
-gridHolder.BackgroundTransparency = 1
-gridHolder.BorderSizePixel = 0
-gridHolder.ScrollBarThickness = 3
-gridHolder.ScrollBarImageColor3 = Color3.fromRGB(168, 85, 247)
-gridHolder.CanvasSize = UDim2.new(0, 0, 0, 0)
-gridHolder.AutomaticCanvasSize = Enum.AutomaticSize.Y
-
-local gridPad = Instance.new("UIPadding", gridHolder)
-gridPad.PaddingTop = UDim.new(0, 4)
-gridPad.PaddingBottom = UDim.new(0, 6)
-gridPad.PaddingLeft = UDim.new(0, 4)
-gridPad.PaddingRight = UDim.new(0, 6)
-
-local gridLay = Instance.new("UIGridLayout", gridHolder)
-gridLay.CellSize = UDim2.new(0.5, -8, 0, 144)
-gridLay.CellPadding = UDim2.fromOffset(12, 12)
-gridLay.SortOrder = Enum.SortOrder.LayoutOrder
-
+-- Sort so matched game appears first!
+local sortedGames = {}
 local anyMatched = false
 for _, g in ipairs(GAMES) do
-    if isGameMatched(g) then anyMatched = true; break end
+	local m = isGameMatched(g)
+	if m then
+		anyMatched = true
+	end
+	table.insert(sortedGames, { g = g, matched = m })
+end
+table.sort(sortedGames, function(a, b)
+	if a.matched ~= b.matched then
+		return a.matched
+	end
+	return a.g.name < b.g.name
+end)
+
+-- ====================================================================
+-- Create Kuromi Velvet Main Window
+-- ====================================================================
+local Win = KoYoXUI.CreateWindow({
+	GuiName = "KoYoX_VisualHub_UI",
+	Title = "KOYOX HUB",
+	Subtitle = "VELVET EDITION",
+	Version = "v6.1",
+	Badge = bridgeOnline and "BRIDGE" or "CLOUD",
+	BubbleTag = "HUB",
+	Width = 980,
+	Height = 612,
+	Splash = true,
+})
+if env then
+	env.__KOYOX_HUB_SHUTDOWN = Win.Destroy
 end
 
-for idx, g in ipairs(GAMES) do
-    local matched = isGameMatched(g)
-    local running = isScriptRunning(g.shutdownKey)
-    local dimCard = not matched
+local T = Win.Theme
+local new, corner, stroke, tween, mkLabel, drawIcon =
+	KoYoXUI.New, KoYoXUI.Corner, KoYoXUI.Stroke, KoYoXUI.Tween, KoYoXUI.Label, KoYoXUI.DrawIcon
+local Bold, Medium, Regular, Black =
+	Enum.Font.GothamBold, Enum.Font.GothamMedium, Enum.Font.Gotham, Enum.Font.GothamBlack
 
-    local card = Instance.new("Frame", gridHolder)
-    card.Name = "Card_" .. g.id
-    card.LayoutOrder = matched and 0 or idx
-    card.BackgroundColor3 = dimCard and Color3.fromRGB(18, 20, 28) or Color3.fromRGB(22, 24, 40)
-    card.BorderSizePixel = 0
-    card.ClipsDescendants = true
-    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 12)
+-- Create 4 Tabs
+local TabGames = Win:AddTab("Games", "Select your map or inspect live session")
+local TabNet = Win:AddTab("Network", "Real-time ping graph & server tools")
+local TabTools = Win:AddTab("Tools", "Universal tools & Kuromi Velvet theme settings")
+local TabNotes = Win:AddTab("Notes", "Quick local notepad saved to KoYoX")
 
-    local cardScale = Instance.new("UIScale", card)
-    cardScale.Scale = 0.90
-    task.delay(0.05 * idx, function()
-        if alive and cardScale and cardScale.Parent then
-            TweenService:Create(cardScale, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-        end
-    end)
+-- Sidebar Accordion Navigation (Auto-synced with Top TabBar!)
+Win:AddNavSection("layers", "KoYoX", {
+	{
+		icon = "gamepad",
+		label = "Games",
+		tabIndex = 1,
+		onClick = function()
+			Win.SwitchTab(1)
+		end,
+	},
+	{
+		icon = "eye",
+		label = "Tools",
+		tabIndex = 3,
+		onClick = function()
+			Win.SwitchTab(3)
+		end,
+	},
+	{
+		icon = "palette",
+		label = "Themes",
+		tabIndex = 3,
+		onClick = function()
+			Win.SwitchTab(3)
+		end,
+	},
+})
+Win:AddNavSection("info", "System", {
+	{
+		icon = "pulse",
+		label = "Network",
+		tabIndex = 2,
+		onClick = function()
+			Win.SwitchTab(2)
+		end,
+	},
+	{
+		icon = "notes",
+		label = "Notes",
+		tabIndex = 4,
+		onClick = function()
+			Win.SwitchTab(4)
+		end,
+	},
+})
 
-    local cStroke = Instance.new("UIStroke", card)
-    cStroke.Color = matched and g.accent or Color3.fromRGB(71, 85, 105)
-    cStroke.Thickness = matched and 2.2 or 1.0
-    cStroke.Transparency = matched and 0.08 or 0.68
+Win.Tools.palette.MouseButton1Click:Connect(function()
+	Win.SwitchTab(3)
+end)
+Win.Tools.gear.MouseButton1Click:Connect(function()
+	Win.SwitchTab(3)
+end)
+Win.BottomButtons.Heart.MouseButton1Click:Connect(function()
+	Win.Notify("KoYoX Velvet", "Current Theme: " .. tostring(T.Name), T.Accent2)
+end)
+Win.BottomButtons.Cloud.MouseButton1Click:Connect(function()
+	Win.Notify("KoYoX Cloud", bridgeOnline and "Dev FileBridge Online" or "Cloud Auto-Updater Ready", T.Mint)
+end)
 
-    -- Thumbnail Banner (zooms smoothly on hover!)
-    local thumb = Instance.new("ImageLabel", card)
-    thumb.AnchorPoint = Vector2.new(0.5, 0.5)
-    thumb.Position = UDim2.fromScale(0.5, 0.5)
-    thumb.Size = UDim2.fromScale(1.0, 1.0)
-    thumb.BackgroundTransparency = 1
-    thumb.Image = string.format("rbxthumb://type=Asset&id=%d&w=420&h=420", g.thumbPlaceId)
-    thumb.ScaleType = Enum.ScaleType.Crop
-    thumb.ImageColor3 = dimCard and Color3.fromRGB(95, 102, 118) or Color3.new(1, 1, 1)
-    thumb.ImageTransparency = dimCard and 0.56 or 0.10
+-- ====================================================================
+-- TAB 1: GAMES LAUNCHER + SEARCH BAR + DASHBOARD
+-- ====================================================================
+local MainScroll = new("ScrollingFrame", {
+	Size = UDim2.new(1, -6, 1, 0),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 4,
+	ScrollBarImageColor3 = T.Accent,
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	Parent = TabGames.Frame,
+}, {
+	new("UIPadding", {
+		PaddingLeft = UDim.new(0, 16),
+		PaddingRight = UDim.new(0, 16),
+		PaddingTop = UDim.new(0, 8),
+		PaddingBottom = UDim.new(0, 18),
+	}),
+	new("UIListLayout", { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
+})
 
-    local veil = Instance.new("Frame", card)
-    veil.Size = UDim2.fromScale(1, 1)
-    veil.BackgroundColor3 = dimCard and Color3.fromRGB(11, 13, 20) or Color3.fromRGB(10, 12, 22)
-    veil.BackgroundTransparency = dimCard and 0.32 or 0.16
-    veil.BorderSizePixel = 0
+-- Welcome Banner Row
+local WelcomeRow = new("Frame", {
+	LayoutOrder = 1,
+	Size = UDim2.new(1, 0, 0, 68),
+	BackgroundTransparency = 1,
+	Parent = MainScroll,
+})
+local WelcomeAvatar = new("ImageLabel", {
+	Position = UDim2.fromOffset(0, 2),
+	Size = UDim2.fromOffset(64, 64),
+	BackgroundColor3 = T.Card,
+	Parent = WelcomeRow,
+}, { corner(32), stroke(T.Accent2, 1.5, 0.35) })
+local WelcomeAvatarStroke = WelcomeAvatar:FindFirstChildOfClass("UIStroke")
+Win.OnAvatarReady(function(img)
+	WelcomeAvatar.Image = img
+end)
 
-    local veilGrad = Instance.new("UIGradient", veil)
-    veilGrad.Rotation = 90
-    veilGrad.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0.0, dimCard and 0.30 or 0.55),
-        NumberSequenceKeypoint.new(0.55, dimCard and 0.14 or 0.25),
-        NumberSequenceKeypoint.new(1.0, 0.04),
-    })
+mkLabel(
+	WelcomeRow,
+	"Welcome back, " .. LP.DisplayName,
+	19,
+	T.Text,
+	Black,
+	{ Position = UDim2.fromOffset(78, 8), Size = UDim2.new(1, -200, 0, 24), TextTruncate = Enum.TextTruncate.AtEnd }
+)
+drawIcon("sun", WelcomeRow, 15, T.Yellow, UDim2.fromOffset(78, 38))
+local TimeLbl = mkLabel(WelcomeRow, "--:--:--  |  Map: " .. currentGameName, 12, T.Sub, Medium, {
+	Position = UDim2.fromOffset(98, 37),
+	Size = UDim2.new(1, -214, 0, 18),
+	TextTruncate = Enum.TextTruncate.AtEnd,
+})
+local PingTopLbl = mkLabel(WelcomeRow, "-- ms", 13, T.Mint, Bold, {
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -4, 0, 36),
+	Size = UDim2.fromOffset(110, 18),
+	TextXAlignment = Enum.TextXAlignment.Right,
+})
 
-    local badge = Instance.new("TextLabel", card)
-    badge.Position = UDim2.fromOffset(10, 10)
-    badge.Size = UDim2.fromOffset(matched and 106 or 76, 20)
-    badge.BackgroundColor3 = matched and g.accent or Color3.fromRGB(45, 53, 72)
-    badge.BackgroundTransparency = matched and 0.08 or 0.30
-    badge.Font = Enum.Font.GothamBold
-    badge.TextSize = 9
-    badge.TextColor3 = matched and Color3.new(1, 1, 1) or Color3.fromRGB(170, 180, 198)
-    badge.Text = matched and "● CURRENT MAP" or "OTHER MAP"
-    Instance.new("UICorner", badge).CornerRadius = UDim.new(1, 0)
+-- Kuromi Velvet Live Search Bar
+local SearchRow = new("Frame", {
+	LayoutOrder = 2,
+	Size = UDim2.new(1, 0, 0, 38),
+	BackgroundColor3 = T.Card,
+	BorderSizePixel = 0,
+	Parent = MainScroll,
+}, { corner(11) })
+local SearchStroke = stroke(T.Accent, 1.1, 0.65)
+SearchStroke.Parent = SearchRow
+drawIcon("search", SearchRow, 16, T.Accent2, UDim2.fromOffset(12, 11))
 
-    if running then
-        local runBadge = Instance.new("TextLabel", card)
-        runBadge.AnchorPoint = Vector2.new(1, 0)
-        runBadge.Position = UDim2.new(1, -10, 0, 10)
-        runBadge.Size = UDim2.fromOffset(76, 20)
-        runBadge.BackgroundColor3 = Color3.fromRGB(22, 163, 74)
-        runBadge.BackgroundTransparency = 0.08
-        runBadge.Font = Enum.Font.GothamBold
-        runBadge.TextSize = 9
-        runBadge.TextColor3 = Color3.new(1, 1, 1)
-        runBadge.Text = "● RUNNING"
-        Instance.new("UICorner", runBadge).CornerRadius = UDim.new(1, 0)
-    end
+local SearchBox = new("TextBox", {
+	Position = UDim2.fromOffset(36, 0),
+	Size = UDim2.new(1, -124, 1, 0),
+	BackgroundTransparency = 1,
+	Font = Medium,
+	TextSize = 12,
+	TextColor3 = T.Text,
+	PlaceholderColor3 = T.Dim,
+	PlaceholderText = "Search " .. tostring(#GAMES) .. " supported games (e.g. Fisch, Brookhaven, Boat, Race)...",
+	Text = "",
+	ClearTextOnFocus = false,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Parent = SearchRow,
+})
 
-    local gName = Instance.new("TextLabel", card)
-    gName.Position = UDim2.new(0, 12, 1, -68)
-    gName.Size = UDim2.new(1, -24, 0, 20)
-    gName.BackgroundTransparency = 1
-    gName.Font = Enum.Font.GothamBlack
-    gName.TextSize = 14
-    gName.TextColor3 = matched and Color3.new(1, 1, 1) or Color3.fromRGB(175, 185, 202)
-    gName.TextXAlignment = Enum.TextXAlignment.Left
-    gName.TextTruncate = Enum.TextTruncate.AtEnd
-    gName.Text = g.name
+local ClearSearchBtn = new("TextButton", {
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.new(1, -64, 0.5, 0),
+	Size = UDim2.fromOffset(22, 22),
+	Visible = false,
+	BackgroundColor3 = T.Dark,
+	BorderSizePixel = 0,
+	Font = Bold,
+	TextSize = 11,
+	TextColor3 = T.Sub,
+	Text = "X",
+	AutoButtonColor = false,
+	Parent = SearchRow,
+}, { corner(11) })
 
-    local gSub = Instance.new("TextLabel", card)
-    gSub.Position = UDim2.new(0, 12, 1, -48)
-    gSub.Size = UDim2.new(1, -24, 0, 14)
-    gSub.BackgroundTransparency = 1
-    gSub.Font = Enum.Font.Gotham
-    gSub.TextSize = 10
-    gSub.TextColor3 = matched and Color3.fromRGB(203, 213, 225) or Color3.fromRGB(120, 132, 152)
-    gSub.TextXAlignment = Enum.TextXAlignment.Left
-    gSub.TextTruncate = Enum.TextTruncate.AtEnd
-    gSub.Text = g.subtitle
+local SearchCountPill = new("TextLabel", {
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.new(1, -10, 0.5, 0),
+	Size = UDim2.fromOffset(48, 22),
+	BackgroundColor3 = T.Dark,
+	Font = Bold,
+	TextSize = 10,
+	TextColor3 = T.Accent2,
+	Text = tostring(#GAMES) .. "/" .. tostring(#GAMES),
+	Parent = SearchRow,
+}, { corner(11) })
 
-    local launchBtn = Instance.new("TextButton", card)
-    launchBtn.Position = UDim2.new(0, 12, 1, -32)
-    launchBtn.Size = UDim2.new(1, -24, 0, 24)
-    launchBtn.BackgroundColor3 = matched and g.accent or Color3.fromRGB(42, 48, 66)
-    launchBtn.BackgroundTransparency = matched and 0.06 or 0.22
-    launchBtn.Font = Enum.Font.GothamBold
-    launchBtn.TextSize = 11
-    launchBtn.TextColor3 = matched and Color3.new(1, 1, 1) or Color3.fromRGB(176, 188, 206)
-    launchBtn.Text = running and "↻ Restart Script" or (matched and "▶ Launch Script" or "Force Launch (Other Map)")
-    launchBtn.AutoButtonColor = false
-    launchBtn.BorderSizePixel = 0
-    Instance.new("UICorner", launchBtn).CornerRadius = UDim.new(0, 7)
+SearchBox.Focused:Connect(function()
+	tween(SearchStroke, 0.18, { Color = T.Accent2, Transparency = 0.12 })
+end)
+SearchBox.FocusLost:Connect(function()
+	tween(SearchStroke, 0.18, { Color = T.Accent, Transparency = 0.65 })
+end)
 
-    -- Card + Button Fluid Hover & Press Interactions
-    local btnScale = bindSpring(launchBtn, nil, 1.02, 0.95)
-    local function onCardHover(entering)
-        TweenService:Create(cardScale, TweenInfo.new(0.20, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-            Scale = entering and 1.024 or 1.0,
-        }):Play()
-        TweenService:Create(thumb, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-            Size = entering and UDim2.fromScale(1.08, 1.08) or UDim2.fromScale(1.0, 1.0),
-            ImageColor3 = entering and (dimCard and Color3.fromRGB(145, 154, 175) or Color3.new(1, 1, 1))
-                or (dimCard and Color3.fromRGB(95, 102, 118) or Color3.new(1, 1, 1)),
-            ImageTransparency = entering and (dimCard and 0.40 or 0.04) or (dimCard and 0.56 or 0.10),
-        }):Play()
-        TweenService:Create(cStroke, TweenInfo.new(0.18), {
-            Color = entering and g.accent or (matched and g.accent or Color3.fromRGB(71, 85, 105)),
-            Transparency = entering and 0.0 or (matched and 0.08 or 0.68),
-        }):Play()
-    end
+local GamesSecLbl = mkLabel(
+	MainScroll,
+	anyMatched and ("SUPPORTED MAP DETECTED  |  " .. tostring(#GAMES) .. " MAPS READY")
+		or ("SUPPORTED GAMES  |  " .. tostring(#GAMES) .. " MAPS READY"),
+	10,
+	T.Accent,
+	Black,
+	{
+		LayoutOrder = 3,
+		Size = UDim2.new(1, 0, 0, 14),
+	}
+)
+Win.OnThemeChanged(function()
+	MainScroll.ScrollBarImageColor3 = T.Accent
+	WelcomeAvatar.BackgroundColor3 = T.Card
+	if WelcomeAvatarStroke then
+		WelcomeAvatarStroke.Color = T.Accent2
+	end
+	SearchRow.BackgroundColor3 = T.Card
+	SearchStroke.Color = T.Accent
+	ClearSearchBtn.BackgroundColor3 = T.Dark
+	SearchCountPill.BackgroundColor3 = T.Dark
+	SearchCountPill.TextColor3 = T.Accent2
+	GamesSecLbl.TextColor3 = T.Accent
+end)
 
-    card.MouseEnter:Connect(function() onCardHover(true) end)
-    card.MouseLeave:Connect(function() onCardHover(false) end)
+-- 2-Column Visual Game Cards Grid
+local cardsHolder = new("Frame", {
+	LayoutOrder = 4,
+	Size = UDim2.new(1, 0, 0, 0),
+	AutomaticSize = Enum.AutomaticSize.Y,
+	BackgroundTransparency = 1,
+	Parent = MainScroll,
+}, {
+	new("UIGridLayout", {
+		CellSize = UDim2.new(0.5, -7, 0, 134),
+		CellPadding = UDim2.fromOffset(12, 12),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}),
+})
 
-    launchBtn.MouseButton1Click:Connect(function()
-        if closing then return end
-        launchBtn.Text = "Launching " .. g.name .. "..."
-        TweenService:Create(launchBtn, TweenInfo.new(0.14), { BackgroundColor3 = g.accent, BackgroundTransparency = 0 }):Play()
-        TweenService:Create(btnScale, TweenInfo.new(0.12), { Scale = 0.96 }):Play()
-        task.delay(0.16, function()
-            shutdownHub(false)
-            runFileAsync(g.loaders, g.name)
-        end)
-    end)
+local EmptySearchLbl = mkLabel(
+	MainScroll,
+	"No matching maps found. Clear search to view all " .. tostring(#GAMES) .. " games.",
+	12,
+	T.Dim,
+	Medium,
+	{
+		LayoutOrder = 5,
+		Size = UDim2.new(1, 0, 0, 32),
+		Visible = false,
+		TextXAlignment = Enum.TextXAlignment.Center,
+	}
+)
+
+local staggerCards = {}
+local cardEntries = {}
+for idx, entry in ipairs(sortedGames) do
+	local g = entry.g
+	local matched = entry.matched
+	local running = isScriptRunning(g.shutdownKey)
+
+	local card = new("Frame", {
+		LayoutOrder = idx,
+		BackgroundColor3 = T.Card,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		Parent = cardsHolder,
+	}, { corner(14) })
+	local cScale = new("UIScale", { Scale = 1, Parent = card })
+	local cStroke = stroke(matched and T.Accent2 or T.White, matched and 1.8 or 1, matched and 0.15 or 0.88)
+	cStroke.Parent = card
+	table.insert(staggerCards, card)
+
+	local kwParts = { string.lower(g.name), string.lower(g.subtitle), string.lower(g.id) }
+	for _, kw in ipairs(g.keywords) do
+		table.insert(kwParts, string.lower(kw))
+	end
+	table.insert(cardEntries, { card = card, hay = table.concat(kwParts, " ") })
+
+	-- Real Roblox Place Thumbnail
+	local thumb = new("ImageLabel", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Crop,
+		Image = string.format("rbxthumb://type=GameThumbnail&id=%d&w=480&h=270", g.thumbPlaceId),
+		ImageTransparency = matched and 0.30 or 0.72,
+		Parent = card,
+	})
+
+	local shade = new("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = T.Card,
+		BackgroundTransparency = matched and 0.30 or 0.22,
+		BorderSizePixel = 0,
+		Parent = card,
+	}, {
+		new("UIGradient", {
+			Rotation = 90,
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.50),
+				NumberSequenceKeypoint.new(0.55, 0.18),
+				NumberSequenceKeypoint.new(1, 0.02),
+			}),
+		}),
+	})
+
+	-- Top Status Badge
+	local badgeTxt = running and "RUNNING" or (matched and "CURRENT MAP" or "OTHER MAP")
+	local badgeBg = running and T.Mint or (matched and T.Accent2 or T.Dark)
+	local badgeFg = (running or matched) and T.Card or T.Dim
+	local badgeLbl = new("TextLabel", {
+		Position = UDim2.fromOffset(10, 10),
+		Size = UDim2.fromOffset(92, 20),
+		BackgroundColor3 = badgeBg,
+		BackgroundTransparency = (running or matched) and 0.05 or 0.25,
+		Font = Black,
+		TextSize = 9,
+		TextColor3 = badgeFg,
+		Text = badgeTxt,
+		Parent = card,
+	}, { corner(10) })
+
+	mkLabel(card, g.name, 14, matched and T.Text or T.Sub, Black, {
+		Position = UDim2.fromOffset(12, 54),
+		Size = UDim2.new(1, -24, 0, 20),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	mkLabel(card, g.subtitle, 10, T.Sub, Regular, {
+		Position = UDim2.fromOffset(12, 74),
+		Size = UDim2.new(1, -24, 0, 16),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+
+	local btn = new("TextButton", {
+		Position = UDim2.new(0, 12, 1, -36),
+		Size = UDim2.new(1, -24, 0, 26),
+		BackgroundColor3 = matched and T.Accent or T.Side,
+		BackgroundTransparency = matched and 0.08 or 0.15,
+		Font = Bold,
+		TextSize = 11,
+		TextColor3 = matched and T.Card or T.Text,
+		Text = running and ("Reload " .. g.name) or ("Launch " .. g.name),
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+		Parent = card,
+	}, { corner(8) })
+
+	card.MouseEnter:Connect(function()
+		tween(cScale, 0.24, { Scale = 1.02 }, Enum.EasingStyle.Back)
+		tween(thumb, 0.22, { ImageTransparency = matched and 0.15 or 0.50 })
+		tween(cStroke, 0.20, { Color = T.Accent2, Transparency = 0.08 })
+	end)
+	card.MouseLeave:Connect(function()
+		tween(cScale, 0.22, { Scale = 1 })
+		tween(thumb, 0.22, { ImageTransparency = matched and 0.30 or 0.72 })
+		tween(cStroke, 0.20, { Color = matched and T.Accent2 or T.White, Transparency = matched and 0.15 or 0.88 })
+	end)
+
+	btn.MouseButton1Click:Connect(function()
+		Win.Ripple(btn)
+		btn.Text = "Launching..."
+		local ok = runFileAsync(g.loaders, g.name, function(err)
+			Win.Notify("Launch Error", err, T.Rose)
+			btn.Text = "Launch " .. g.name
+		end)
+		if ok then
+			Win.Notify("Launching", g.name .. " started!", T.Mint)
+			task.delay(0.35, function()
+				Win.Destroy(false)
+			end)
+		end
+	end)
+
+	Win.OnThemeChanged(function()
+		card.BackgroundColor3 = T.Card
+		shade.BackgroundColor3 = T.Card
+		if matched then
+			cStroke.Color = T.Accent2
+			btn.BackgroundColor3 = T.Accent
+			btn.TextColor3 = T.Card
+			if not running then
+				badgeLbl.BackgroundColor3 = T.Accent2
+				badgeLbl.TextColor3 = T.Card
+			end
+		else
+			btn.BackgroundColor3 = T.Side
+			if not running then
+				badgeLbl.BackgroundColor3 = T.Dark
+			end
+		end
+	end)
 end
 
--- ==========================================
--- Universal Add-ons Dock (ESP Universal v4.0 + KoYoX AI Companion)
--- ==========================================
-local addonBar = Instance.new("Frame", win)
-addonBar.Name = "UniversalAddons"
-addonBar.Position = UDim2.new(0, 22, 1, -96)
-addonBar.Size = UDim2.new(1, -44, 0, 48)
-addonBar.BackgroundColor3 = Color3.fromRGB(18, 21, 35)
-addonBar.BorderSizePixel = 0
-Instance.new("UICorner", addonBar).CornerRadius = UDim.new(0, 11)
-local addonStroke = Instance.new("UIStroke", addonBar)
-addonStroke.Color = Color3.fromRGB(99, 102, 241)
-addonStroke.Transparency = 0.50
-
-local espDot = Instance.new("Frame", addonBar)
-espDot.AnchorPoint = Vector2.new(0, 0.5)
-espDot.Position = UDim2.new(0, 14, 0.5, 0)
-espDot.Size = UDim2.fromOffset(9, 9)
-espDot.BackgroundColor3 = Color3.fromRGB(100, 116, 139)
-espDot.BorderSizePixel = 0
-Instance.new("UICorner", espDot).CornerRadius = UDim.new(1, 0)
-
-local espTitle = Instance.new("TextLabel", addonBar)
-espTitle.Position = UDim2.fromOffset(30, 7)
-espTitle.Size = UDim2.new(1, -330, 0, 18)
-espTitle.BackgroundTransparency = 1
-espTitle.Font = Enum.Font.GothamBold
-espTitle.TextSize = 12
-espTitle.TextColor3 = Color3.fromRGB(241, 245, 249)
-espTitle.TextXAlignment = Enum.TextXAlignment.Left
-espTitle.Text = "Universal Tools · All Maps"
-
-local espDesc = Instance.new("TextLabel", addonBar)
-espDesc.Position = UDim2.fromOffset(30, 25)
-espDesc.Size = UDim2.new(1, -330, 0, 14)
-espDesc.BackgroundTransparency = 1
-espDesc.Font = Enum.Font.Gotham
-espDesc.TextSize = 10
-espDesc.TextColor3 = Color3.fromRGB(148, 163, 184)
-espDesc.TextXAlignment = Enum.TextXAlignment.Left
-espDesc.Text = "ESP Tactical [End] · KoYoX AI Companion [F6]"
-
-local aiBtn = Instance.new("TextButton", addonBar)
-aiBtn.AnchorPoint = Vector2.new(1, 0.5)
-aiBtn.Position = UDim2.new(1, -158, 0.5, 0)
-aiBtn.Size = UDim2.fromOffset(132, 30)
-aiBtn.Font = Enum.Font.GothamBold
-aiBtn.TextSize = 11
-aiBtn.TextColor3 = Color3.new(1, 1, 1)
-aiBtn.AutoButtonColor = false
-aiBtn.BorderSizePixel = 0
-Instance.new("UICorner", aiBtn).CornerRadius = UDim.new(0, 8)
-bindSpring(aiBtn, nil, 1.04, 0.94)
-
-local espBtn = Instance.new("TextButton", addonBar)
-espBtn.AnchorPoint = Vector2.new(1, 0.5)
-espBtn.Position = UDim2.new(1, -10, 0.5, 0)
-espBtn.Size = UDim2.fromOffset(140, 30)
-espBtn.Font = Enum.Font.GothamBold
-espBtn.TextSize = 11
-espBtn.TextColor3 = Color3.new(1, 1, 1)
-espBtn.AutoButtonColor = false
-espBtn.BorderSizePixel = 0
-Instance.new("UICorner", espBtn).CornerRadius = UDim.new(0, 8)
-bindSpring(espBtn, nil, 1.04, 0.94)
-
-local function refreshAddonBtns()
-    local espOn = isScriptRunning("__KOYOX_ESP_SHUTDOWN") or isScriptRunning("__FPS_ESP_SHUTDOWN")
-    local aiOn = isScriptRunning("__KOYOX_AI_SHUTDOWN")
-    local anyOn = espOn or aiOn
-
-    TweenService:Create(espBtn, TweenInfo.new(0.18), {
-        BackgroundColor3 = espOn and Color3.fromRGB(220, 38, 38) or Color3.fromRGB(99, 102, 241),
-    }):Play()
-    TweenService:Create(aiBtn, TweenInfo.new(0.18), {
-        BackgroundColor3 = aiOn and Color3.fromRGB(220, 38, 38) or Color3.fromRGB(168, 85, 247),
-    }):Play()
-    TweenService:Create(espDot, TweenInfo.new(0.18), {
-        BackgroundColor3 = anyOn and Color3.fromRGB(52, 211, 153) or Color3.fromRGB(100, 116, 139),
-    }):Play()
-    TweenService:Create(addonStroke, TweenInfo.new(0.18), {
-        Color = anyOn and Color3.fromRGB(52, 211, 153) or Color3.fromRGB(99, 102, 241),
-        Transparency = anyOn and 0.25 or 0.50,
-    }):Play()
-    espBtn.Text = espOn and "■ Unload ESP" or "▶ ESP Universal"
-    aiBtn.Text = aiOn and "■ Unload AI" or "✦ KoYoX AI"
+local function applySearchFilter()
+	local trimmed = (string.gsub(SearchBox.Text or "", "^%s*(.-)%s*$", "%1"))
+	local q = string.lower(trimmed)
+	ClearSearchBtn.Visible = (#q > 0)
+	local shown = 0
+	for _, ce in ipairs(cardEntries) do
+		local vis = (#q == 0) or (string.find(ce.hay, q, 1, true) ~= nil)
+		ce.card.Visible = vis
+		if vis then
+			shown = shown + 1
+		end
+	end
+	SearchCountPill.Text = tostring(shown) .. "/" .. tostring(#cardEntries)
+	EmptySearchLbl.Visible = (shown == 0)
 end
-refreshAddonBtns()
-
-aiBtn.MouseButton1Click:Connect(function()
-    if isScriptRunning("__KOYOX_AI_SHUTDOWN") then
-        pcall(env.__KOYOX_AI_SHUTDOWN)
-        env.__KOYOX_AI_SHUTDOWN = nil
-        refreshAddonBtns()
-    else
-        aiBtn.Text = "Starting AI..."
-        runFileAsync({ "KoYoX/Extras/KoYoX_AI.lua", "Extras/KoYoX_AI.lua", "KoYoX_AI.lua" }, "KoYoX AI Companion")
-        task.delay(0.18, function()
-            shutdownHub(false)
-        end)
-    end
+SearchBox:GetPropertyChangedSignal("Text"):Connect(applySearchFilter)
+ClearSearchBtn.MouseButton1Click:Connect(function()
+	SearchBox.Text = ""
+	applySearchFilter()
 end)
 
-espBtn.MouseButton1Click:Connect(function()
-    if isScriptRunning("__KOYOX_ESP_SHUTDOWN") then
-        pcall(env.__KOYOX_ESP_SHUTDOWN)
-        env.__KOYOX_ESP_SHUTDOWN = nil
-        env.__FPS_ESP_SHUTDOWN = nil
-        refreshAddonBtns()
-    elseif isScriptRunning("__FPS_ESP_SHUTDOWN") then
-        pcall(env.__FPS_ESP_SHUTDOWN)
-        env.__FPS_ESP_SHUTDOWN = nil
-        refreshAddonBtns()
-    else
-        espBtn.Text = "Starting ESP..."
-        runFileAsync({ "KoYoX/Extras/ESP_Universal.lua", "Extras/ESP_Universal.lua", "ESP_Universal.lua" }, "KoYoX ESP Universal")
-        task.delay(0.18, function()
-            shutdownHub(false)
-        end)
-    end
+-- Quick Session Info Cards under the Games Grid (Auto-flows cleanly below Search!)
+local InfoRow = new("Frame", {
+	LayoutOrder = 6,
+	Size = UDim2.new(1, 0, 0, 112),
+	BackgroundTransparency = 1,
+	Parent = MainScroll,
+})
+local _, sessLines =
+	TabGames:InfoCard(InfoRow, "Session", "monitor", 3, UDim2.new(0, 0, 0, 2), 0, UDim2.new(0.5, -6, 0, 108), 0)
+local _, detLines =
+	TabGames:InfoCard(InfoRow, "Current Map", "pin", 3, UDim2.new(0.5, 6, 0, 2), 0, UDim2.new(0.5, -6, 0, 108), 0)
+
+-- ====================================================================
+-- TAB 2: NETWORK & SERVER TOOLS
+-- ====================================================================
+local NetScroll = new("ScrollingFrame", {
+	Size = UDim2.new(1, -6, 1, 0),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 4,
+	ScrollBarImageColor3 = T.Accent,
+	CanvasSize = UDim2.fromOffset(0, 496),
+	Parent = TabNet.Frame,
+}, {
+	new("UIPadding", {
+		PaddingLeft = UDim.new(0, 16),
+		PaddingRight = UDim.new(0, 16),
+		PaddingTop = UDim.new(0, 8),
+		PaddingBottom = UDim.new(0, 16),
+	}),
+})
+
+local Graph = new("Frame", {
+	Position = UDim2.fromOffset(0, 0),
+	Size = UDim2.new(1, 0, 0, 162),
+	BackgroundColor3 = T.Card,
+	Parent = NetScroll,
+}, { corner(13), stroke(T.Accent, 1, 0.72) })
+local GraphStroke = Graph:FindFirstChildOfClass("UIStroke")
+mkLabel(Graph, "Live Ping History", 14, T.Text, Bold, { Position = UDim2.fromOffset(15, 12) })
+local GraphPing = mkLabel(Graph, "-- ms", 13, T.Mint, Bold, {
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -15, 0, 12),
+	Size = UDim2.fromOffset(120, 18),
+	TextXAlignment = Enum.TextXAlignment.Right,
+})
+local BarsHolder = new("Frame", {
+	Position = UDim2.fromOffset(14, 42),
+	Size = UDim2.new(1, -28, 0, 106),
+	BackgroundTransparency = 1,
+	Parent = Graph,
+})
+local BARS, bars = 40, {}
+for i = 1, BARS do
+	bars[i] = new("Frame", {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new((i - 1) / BARS, 2, 1, 0),
+		Size = UDim2.new(1 / BARS, -4, 0.05, 0),
+		BackgroundColor3 = T.Mint,
+		BorderSizePixel = 0,
+		Parent = BarsHolder,
+	}, { corner(3) })
+end
+
+local _, nlConn =
+	TabNet:InfoCard(NetScroll, "Connection", "globe", 3, UDim2.new(0, 0, 0, 174), 0, UDim2.new(0.5, -6, 0, 108), 0)
+local _, nlTraf =
+	TabNet:InfoCard(NetScroll, "Traffic", "pulse", 3, UDim2.new(0.5, 6, 0, 174), 0, UDim2.new(0.5, -6, 0, 108), 0)
+local _, nlServer =
+	TabNet:InfoCard(NetScroll, "Server", "server", 3, UDim2.new(0, 0, 0, 294), 0, UDim2.new(0.5, -6, 0, 108), 0)
+local _, nlClient =
+	TabNet:InfoCard(NetScroll, "Client", "monitor", 3, UDim2.new(0.5, 6, 0, 294), 0, UDim2.new(0.5, -6, 0, 108), 0)
+
+-- Quick Rejoin & Copy IDs Buttons at bottom of Network tab (Responsive!)
+local rejoinBtn = new("TextButton", {
+	Position = UDim2.new(0, 0, 0, 414),
+	Size = UDim2.new(0.5, -6, 0, 40),
+	BackgroundColor3 = T.Card,
+	Font = Bold,
+	TextSize = 12,
+	TextColor3 = T.Text,
+	Text = "Rejoin Current Server",
+	AutoButtonColor = false,
+	Parent = NetScroll,
+}, { corner(10), stroke(T.Accent, 1, 0.60) })
+local rejoinStroke = rejoinBtn:FindFirstChildOfClass("UIStroke")
+rejoinBtn.MouseButton1Click:Connect(function()
+	Win.Ripple(rejoinBtn)
+	Win.Notify("Teleporting", "Rejoining server...", T.Accent)
+	pcall(function()
+		TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LP)
+	end)
 end)
 
--- Footer Row (Status + Copy PlaceId + Esc hint)
-local footerLbl = Instance.new("TextLabel", win)
-footerLbl.Position = UDim2.new(0, 24, 1, -38)
-footerLbl.Size = UDim2.new(1, -220, 0, 26)
-footerLbl.BackgroundTransparency = 1
-footerLbl.Font = Enum.Font.Gotham
-footerLbl.TextSize = 10
-footerLbl.TextColor3 = Color3.fromRGB(120, 134, 158)
-footerLbl.TextXAlignment = Enum.TextXAlignment.Left
-footerLbl.Text = anyMatched
-    and "Supported map detected · Click the highlighted card · [Esc] Close"
-    or "Unsupported map · Launch ESP Universal or copy PlaceId · [Esc] Close"
-
-local copyBtn = Instance.new("TextButton", win)
-copyBtn.AnchorPoint = Vector2.new(1, 1)
-copyBtn.Position = UDim2.new(1, -22, 1, -13)
-copyBtn.Size = UDim2.fromOffset(172, 26)
-copyBtn.BackgroundColor3 = Color3.fromRGB(30, 36, 54)
-copyBtn.TextColor3 = Color3.fromRGB(226, 232, 240)
-copyBtn.Font = Enum.Font.GothamSemibold
-copyBtn.TextSize = 10
-copyBtn.Text = "Copy PlaceId / GameId"
-copyBtn.AutoButtonColor = false
-copyBtn.BorderSizePixel = 0
-Instance.new("UICorner", copyBtn).CornerRadius = UDim.new(0, 7)
-bindSpring(copyBtn, nil, 1.04, 0.94)
-
-copyBtn.MouseButton1Click:Connect(function()
-    local clip = (env and (env.setclipboard or env.toclipboard)) or setclipboard or toclipboard
-    if type(clip) == "function" then
-        pcall(clip, string.format("Game: %s | PlaceId: %d | GameId: %d", currentGameName, game.PlaceId, game.GameId))
-        copyBtn.Text = "✓ Copied!"
-        TweenService:Create(copyBtn, TweenInfo.new(0.16), { BackgroundColor3 = Color3.fromRGB(22, 163, 74) }):Play()
-        task.delay(1.8, function()
-            if alive then
-                copyBtn.Text = "Copy PlaceId / GameId"
-                TweenService:Create(copyBtn, TweenInfo.new(0.18), { BackgroundColor3 = Color3.fromRGB(30, 36, 54) }):Play()
-            end
-        end)
-    end
+local copyIdBtn = new("TextButton", {
+	Position = UDim2.new(0.5, 6, 0, 414),
+	Size = UDim2.new(0.5, -6, 0, 40),
+	BackgroundColor3 = T.Card,
+	Font = Bold,
+	TextSize = 12,
+	TextColor3 = T.Text,
+	Text = "Copy PlaceId / GameId / JobId",
+	AutoButtonColor = false,
+	Parent = NetScroll,
+}, { corner(10), stroke(T.Accent2, 1, 0.60) })
+local copyIdStroke = copyIdBtn:FindFirstChildOfClass("UIStroke")
+copyIdBtn.MouseButton1Click:Connect(function()
+	Win.Ripple(copyIdBtn)
+	local clip = (env and (env.setclipboard or env.toclipboard)) or setclipboard or toclipboard
+	if type(clip) == "function" then
+		pcall(
+			clip,
+			string.format(
+				"Game: %s | PlaceId: %d | GameId: %d | JobId: %s",
+				currentGameName,
+				game.PlaceId,
+				game.GameId,
+				tostring(game.JobId)
+			)
+		)
+		Win.Notify("Copied!", "PlaceId & JobId copied to clipboard", T.Mint)
+	else
+		Win.Notify("Clipboard", "Executor missing setclipboard", T.Rose)
+	end
 end)
 
--- Esc key smoothly closes launcher
-Conns.escClose = UserInputService.InputBegan:Connect(function(inp, gp)
-    if gp or not alive then return end
-    if inp.KeyCode == Enum.KeyCode.Escape then
-        shutdownHub(false)
-    end
+Win.OnThemeChanged(function()
+	NetScroll.ScrollBarImageColor3 = T.Accent
+	Graph.BackgroundColor3 = T.Card
+	if GraphStroke then
+		GraphStroke.Color = T.Accent
+	end
+	rejoinBtn.BackgroundColor3 = T.Card
+	if rejoinStroke then
+		rejoinStroke.Color = T.Accent
+	end
+	copyIdBtn.BackgroundColor3 = T.Card
+	if copyIdStroke then
+		copyIdStroke.Color = T.Accent2
+	end
 end)
+
+-- ====================================================================
+-- TAB 3: UNIVERSAL TOOLS + KUROMI VELVET THEME SETTINGS
+-- ====================================================================
+TabTools:Section("UNIVERSAL TOOLS (WORKS ON ALL MAPS)")
+
+TabTools:Button("Launch / Unload KoYoX ESP Universal v4.0  [End]", "eye", function()
+	if isScriptRunning("__KOYOX_ESP_SHUTDOWN") then
+		pcall(env.__KOYOX_ESP_SHUTDOWN)
+		env.__KOYOX_ESP_SHUTDOWN = nil
+		Win.Notify("ESP Universal", "Unloaded cleanly", T.Sub)
+	else
+		local ok = runFileAsync(
+			{ "KoYoX/Extras/ESP_Universal.lua", "Extras/ESP_Universal.lua" },
+			"ESP Universal",
+			function(e)
+				Win.Notify("ESP Error", e, T.Rose)
+			end
+		)
+		if ok then
+			Win.Notify("ESP Universal", "Started! Press [End] to hide silently", T.Mint)
+			task.delay(0.3, function()
+				Win.SetVisible(false)
+			end)
+		end
+	end
+end, T.Accent)
+
+TabTools:Button("Open Full KoYoX AI Companion Window  [F6]", "sparkle", function()
+	if isScriptRunning("__KOYOX_AI_SHUTDOWN") then
+		pcall(env.__KOYOX_AI_SHUTDOWN)
+		env.__KOYOX_AI_SHUTDOWN = nil
+		Win.Notify("KoYoX AI", "Closed standalone AI window", T.Sub)
+	else
+		local ok = runFileAsync({ "KoYoX/Extras/KoYoX_AI.lua", "Extras/KoYoX_AI.lua" }, "KoYoX AI", function(e)
+			Win.Notify("AI Error", e, T.Rose)
+		end)
+		if ok then
+			Win.Notify("KoYoX AI", "Standalone AI Companion opened!", T.Accent2)
+		end
+	end
+end, T.Accent2)
+
+TabTools:Section("APPEARANCE & CUTE VELVET THEMES")
+
+TabTools:Dropdown(
+	"Color Theme",
+	{
+		{ value = "KuromiVelvet", label = "Kuromi Velvet  (Soft Plum + Lavender + Pink)" },
+		{ value = "TaroMilk", label = "Taro Milk Night  (Taro Cream + Mint)" },
+		{ value = "MidnightSakura", label = "Midnight Sakura  (Dark Plum + Sakura)" },
+		{ value = "DreamyBerry", label = "Dreamy Berry  (Berry + Peach + Sky)" },
+	},
+	Win.GetThemeKey(),
+	function(v)
+		Win.ApplyTheme(v)
+		Win.Notify("Theme Applied", tostring(KoYoXUI.Themes[v].Name), T.Accent2)
+	end
+)
+
+TabTools:Toggle("Pastel Rainbow Border", false, function(v)
+	Win.SetRainbow(v)
+end)
+local floatingAI = nil
+TabTools:Toggle("Show Floating AI Dock", true, function(v)
+	if floatingAI then
+		floatingAI.SetVisible(v)
+	end
+end)
+TabTools:Slider("UI Scale", 75, 125, 100, "%", function(v)
+	Win.SetScale(v)
+end)
+TabTools:Slider("Border Glow Speed", 0, 300, 80, " deg/s", function(v)
+	Win.SetBorderSpeed(v)
+end)
+
+TabTools:Section("WINDOW ACTIONS")
+TabTools:Button("Reset Window Position", "expand", function()
+	Win.ResetPosition()
+	Win.Notify("Window", "Centered on screen", T.Accent)
+end)
+
+-- ====================================================================
+-- TAB 4: LOCAL NOTES (Saved to KoYoX/hub_notes.txt)
+-- ====================================================================
+local NOTES_FILE = "KoYoX/hub_notes.txt"
+local notesBox = new("Frame", {
+	Position = UDim2.fromOffset(16, 8),
+	Size = UDim2.new(1, -32, 1, -20),
+	BackgroundColor3 = T.Card,
+	Parent = TabNotes.Frame,
+}, { corner(13), stroke(T.Accent, 1, 0.72) })
+local notesBoxStroke = notesBox:FindFirstChildOfClass("UIStroke")
+local notesList = new("ScrollingFrame", {
+	Position = UDim2.fromOffset(10, 10),
+	Size = UDim2.new(1, -20, 1, -60),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 3,
+	ScrollBarImageColor3 = T.Accent,
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	Parent = notesBox,
+}, { new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }) })
+
+local noteInput = new("TextBox", {
+	Position = UDim2.new(0, 10, 1, -44),
+	Size = UDim2.new(1, -62, 0, 34),
+	BackgroundColor3 = T.Dark,
+	Text = "",
+	PlaceholderText = "Write a quick note (auto-saved)...",
+	PlaceholderColor3 = T.Dim,
+	TextColor3 = T.Text,
+	Font = Medium,
+	TextSize = 12,
+	ClearTextOnFocus = false,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Parent = notesBox,
+}, { corner(9), stroke(T.Accent, 1, 0.65), new("UIPadding", { PaddingLeft = UDim.new(0, 10) }) })
+local noteInputStroke = noteInput:FindFirstChildOfClass("UIStroke")
+local noteSend = Win.IconButton(notesBox, "send", 34, UDim2.new(1, -44, 1, -44), T.Card, T.Accent2)
+
+local noteBubbles = {}
+Win.OnThemeChanged(function()
+	notesBox.BackgroundColor3 = T.Card
+	if notesBoxStroke then
+		notesBoxStroke.Color = T.Accent
+	end
+	notesList.ScrollBarImageColor3 = T.Accent
+	noteInput.BackgroundColor3 = T.Dark
+	if noteInputStroke then
+		noteInputStroke.Color = T.Accent
+	end
+	noteSend.BackgroundColor3 = T.Accent2
+	for _, nb in ipairs(noteBubbles) do
+		if nb and nb.Parent then
+			nb.BackgroundColor3 = T.Side
+		end
+	end
+end)
+
+local savedNotes = {}
+local noteCount = 0
+local function pushNoteBubble(txt)
+	noteCount = noteCount + 1
+	local f = new("Frame", {
+		LayoutOrder = noteCount,
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = T.Side,
+		Parent = notesList,
+	}, {
+		corner(9),
+		new("UIPadding", {
+			PaddingLeft = UDim.new(0, 10),
+			PaddingRight = UDim.new(0, 10),
+			PaddingTop = UDim.new(0, 7),
+			PaddingBottom = UDim.new(0, 7),
+		}),
+	})
+	table.insert(noteBubbles, f)
+	mkLabel(
+		f,
+		txt,
+		12,
+		T.Text,
+		Regular,
+		{ Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true }
+	)
+	task.defer(function()
+		notesList.CanvasPosition = Vector2.new(0, 1e6)
+	end)
+end
+
+if readfile and isfile and isfile(NOTES_FILE) then
+	local okN, rawN = pcall(readfile, NOTES_FILE)
+	if okN and type(rawN) == "string" then
+		local okD, arr = pcall(HttpService.JSONDecode, HttpService, rawN)
+		if okD and type(arr) == "table" then
+			for _, line in ipairs(arr) do
+				table.insert(savedNotes, tostring(line))
+				pushNoteBubble(tostring(line))
+			end
+		end
+	end
+end
+if #savedNotes == 0 then
+	pushNoteBubble("Welcome to KoYoX Notes! Write coords, dino levels, or reminders here.")
+end
+
+local function submitNote()
+	local s = (noteInput.Text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	if s == "" then
+		return
+	end
+	noteInput.Text = ""
+	local stamped = os.date("[%H:%M] ") .. s
+	table.insert(savedNotes, stamped)
+	if #savedNotes > 40 then
+		table.remove(savedNotes, 1)
+	end
+	pushNoteBubble(stamped)
+	if writefile then
+		pcall(writefile, NOTES_FILE, HttpService:JSONEncode(savedNotes))
+	end
+end
+noteSend.MouseButton1Click:Connect(submitNote)
+noteInput.FocusLost:Connect(function(enter)
+	if enter then
+		submitNote()
+	end
+end)
+
+-- ====================================================================
+-- REAL FLOATING KOYOX AI DOCK (Gemini Fast Chat + Antigravity Dev Agent)
+-- ====================================================================
+local aiPrevInteractionId = nil
+local aiMode = "Fast" -- "Fast" (Gemini) | "Dev" (Antigravity Watcher)
+
+local function readLocalApiKey()
+	if readfile and isfile and isfile("KoYoX/ai_key.txt") then
+		local ok, k = pcall(readfile, "KoYoX/ai_key.txt")
+		if ok and type(k) == "string" then
+			return k:gsub("%s+", "")
+		end
+	end
+	return ""
+end
+
+local function extractInteractionText(data)
+	if type(data) ~= "table" then
+		return nil
+	end
+	local out = {}
+	local function walk(n)
+		if type(n) ~= "table" then
+			return
+		end
+		if type(n.text) == "string" and n.text ~= "" then
+			table.insert(out, n.text)
+		end
+		if type(n.content) == "table" then
+			for _, it in ipairs(n.content) do
+				walk(it)
+			end
+		end
+		if type(n.parts) == "table" then
+			for _, it in ipairs(n.parts) do
+				walk(it)
+			end
+		end
+	end
+	if type(data.steps) == "table" then
+		for i = #data.steps, 1, -1 do
+			local st = data.steps[i]
+			if type(st) == "table" and (st.type == "model_output" or st.role == "model") then
+				walk(st)
+				if #out > 0 then
+					break
+				end
+			end
+		end
+	end
+	return (#out > 0) and table.concat(out, "\n") or nil
+end
+
+local function askAntigravityDev(prompt)
+	if not (writefile and readfile) then
+		return "Executor missing writefile/readfile."
+	end
+	local reqId = "hub_ai_" .. tostring(math.floor(os.clock() * 1000)) .. "_" .. tostring(math.random(100, 999))
+	local payload = {
+		id = reqId,
+		prompt = prompt,
+		game = currentGameName,
+		placeId = game.PlaceId,
+		gameId = game.GameId,
+		context = "Game: " .. currentGameName .. " (PlaceId=" .. tostring(game.PlaceId) .. ")",
+		timestamp = os.date("%Y-%m-%d %H:%M:%S"),
+	}
+	pcall(writefile, "AntigravityBridge/ai_inbox.json", HttpService:JSONEncode(payload))
+	local t0 = os.clock()
+	local sawAck = false
+	while Win.IsAlive() and (os.clock() - t0) < 160 do
+		task.wait(0.5)
+		if isfile and isfile("AntigravityBridge/ai_outbox.json") then
+			local okR, raw = pcall(readfile, "AntigravityBridge/ai_outbox.json")
+			if okR and type(raw) == "string" and raw ~= "" then
+				local okD, data = pcall(HttpService.JSONDecode, HttpService, raw)
+				if okD and type(data) == "table" and tostring(data.id) == reqId then
+					if data.status == "working" then
+						sawAck = true
+					elseif data.status == "done" or data.status == "error" then
+						return tostring(data.text or data.error or "Done.")
+					end
+				end
+			end
+		end
+		if not sawAck and (os.clock() - t0) > 8.0 then
+			return "Dev Watcher is offline on PC. Switch back to Gemini Fast mode or start KoYoX_AI_Watcher.ps1."
+		end
+	end
+	return "Timed out waiting for Antigravity."
+end
+
+local function askKoYoXAI(prompt)
+	local low = prompt:lower()
+	local m = Win.GetMetrics()
+	if low == "fps" then
+		return string.format("Current FPS: %d", math.floor(m.fps))
+	end
+	if low == "ping" then
+		return string.format("Current Ping: %d ms", math.floor(m.ping))
+	end
+	if low == "time" then
+		return "Local Time: " .. os.date("%H:%M:%S")
+	end
+	if low == "esp" then
+		runFileAsync({ "KoYoX/Extras/ESP_Universal.lua", "Extras/ESP_Universal.lua" }, "ESP Universal")
+		return "Launched KoYoX ESP Universal!"
+	end
+
+	if aiMode == "Dev" then
+		return askAntigravityDev(prompt)
+	end
+
+	local key = readLocalApiKey()
+	if key == "" then
+		return "No Gemini API key yet. Click the Gear button here to open full KoYoX AI and save your key!"
+	end
+	local reqFn = (env and (env.request or env.http_request or (env.syn and env.syn.request)))
+		or request
+		or http_request
+	if type(reqFn) ~= "function" then
+		return "Executor missing HTTP request()."
+	end
+
+	for _, modelName in ipairs({ "gemini-3.5-flash-lite", "gemini-3.1-flash-lite" }) do
+		local payload = {
+			model = modelName,
+			input = "[Game: " .. currentGameName .. "] User: " .. prompt,
+			system_instruction = "You are KoYoX AI, a cute, witty Roblox gaming buddy. Reply concisely (1-3 short sentences) in the SAME language the user writes (Thai or English).",
+			store = true,
+		}
+		if aiPrevInteractionId then
+			payload.previous_interaction_id = aiPrevInteractionId
+		end
+		local okR, resp = pcall(reqFn, {
+			Url = "https://generativelanguage.googleapis.com/v1/interactions",
+			Method = "POST",
+			Headers = { ["Content-Type"] = "application/json", ["x-goog-api-key"] = key },
+			Body = HttpService:JSONEncode(payload),
+		})
+		if okR and type(resp) == "table" then
+			local code = tonumber(resp.StatusCode or resp.status_code) or 0
+			local okD, parsed = pcall(HttpService.JSONDecode, HttpService, tostring(resp.Body or resp.body or ""))
+			if code >= 200 and code < 300 and okD and type(parsed) == "table" then
+				if type(parsed.id) == "string" then
+					aiPrevInteractionId = parsed.id
+				end
+				local txt = extractInteractionText(parsed)
+				if txt then
+					return txt
+				end
+			else
+				aiPrevInteractionId = nil
+			end
+		end
+	end
+	return "Gemini is busy right now, try again in a second!"
+end
+
+floatingAI = Win:CreateFloatingAI({
+	Title = "KOYOX AI",
+	Sub = "Gemini Fast",
+	Placeholder = "Chat with KoYoX AI (or fps / ping / esp)...",
+	OnSend = askKoYoXAI,
+	OnModeToggle = function()
+		if aiMode == "Fast" then
+			aiMode = "Dev"
+			return "Dev Agent", T.Mint
+		else
+			aiMode = "Fast"
+			return "Gemini Fast", T.Accent
+		end
+	end,
+	OnGear = function()
+		runFileAsync({ "KoYoX/Extras/KoYoX_AI.lua", "Extras/KoYoX_AI.lua" }, "KoYoX AI")
+	end,
+})
+floatingAI.AddMessage(
+	"Hi! Click 'Gemini Fast' at the top of this box to switch between Gemini Chat and Antigravity Dev Agent.",
+	false
+)
+
+-- ====================================================================
+-- Live Telemetry Binding (Updates Dashboard + Ping Graph every 1s)
+-- ====================================================================
+local device = (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) and "Mobile"
+	or (UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled) and "Console"
+	or "PC"
+local executor = "Unknown"
+pcall(function()
+	if identifyexecutor then
+		executor = tostring((identifyexecutor()))
+	end
+end)
+
+local function fmtUptime(s)
+	s = math.floor(s)
+	return string.format("%02d:%02d:%02d", math.floor(s / 3600), math.floor((s % 3600) / 60), s % 60)
+end
+
+Win.OnMetricTick(function(m)
+	local plrs = #Players:GetPlayers()
+	TimeLbl.Text = os.date("%H:%M:%S") .. "  |  " .. currentGameName
+	PingTopLbl.Text = string.format("%d ms PING", math.floor(m.ping))
+	GraphPing.Text = string.format("%d ms", math.floor(m.ping))
+
+	sessLines[1].Text = "Players: " .. tostring(plrs) .. " / " .. tostring(Players.MaxPlayers)
+	sessLines[2].Text = "Device: " .. device .. "  |  Exec: " .. executor
+	sessLines[3].Text = "FPS: " .. tostring(math.floor(m.fps)) .. "  |  Mem: " .. tostring(math.floor(m.mem)) .. " MB"
+
+	detLines[1].Text = "Map: " .. currentGameName
+	detLines[2].Text = "PlaceId: " .. tostring(game.PlaceId)
+	detLines[3].Text = "Session: "
+		.. fmtUptime(os.clock() - START_TIME)
+		.. "  |  "
+		.. (bridgeOnline and "Bridge ON" or "Cloud Ready")
+
+	nlConn[1].Text = string.format("Ping: %d ms", math.floor(m.ping))
+	nlConn[2].Text = string.format("Average: %d ms", math.floor(m.avgPing))
+	nlConn[3].Text = "Quality: " .. (m.ping < 80 and "Excellent" or m.ping < 150 and "Good" or "High")
+
+	nlTraf[1].Text = string.format("Send: %.1f KB/s", Stats.DataSendKbps)
+	nlTraf[2].Text = string.format("Receive: %.1f KB/s", Stats.DataReceiveKbps)
+	nlTraf[3].Text = string.format("Physics: %.1f KB/s", Stats.PhysicsReceiveKbps)
+
+	nlServer[1].Text = "Players: " .. tostring(plrs) .. " / " .. tostring(Players.MaxPlayers)
+	nlServer[2].Text = "Uptime: " .. fmtUptime(workspace.DistributedGameTime)
+	nlServer[3].Text = "JobId: " .. (game.JobId ~= "" and (game.JobId:sub(1, 16) .. "...") or "Local")
+
+	nlClient[1].Text = "Device: " .. device
+	nlClient[2].Text = "Executor: " .. executor
+	nlClient[3].Text = "Region: " .. tostring(m.country)
+
+	-- Update 40-Bar Ping Graph
+	local hist = m.pingHist
+	local offset = BARS - #hist
+	for i = 1, BARS do
+		local v = hist[i - offset]
+		local hgt = v and math.clamp(v / 240, 0.05, 1) or 0.05
+		local col = (not v) and T.Dark or (v < 85 and T.Mint or (v < 155 and T.Peach or T.Rose))
+		tween(bars[i], 0.35, { Size = UDim2.new(1 / BARS, -4, hgt, 0), BackgroundColor3 = col })
+	end
+end)
+
+-- Launch with Smooth Splash & Staggered Game Cards!
+Win:Show(staggerCards)
