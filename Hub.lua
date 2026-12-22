@@ -359,25 +359,40 @@ local function isScriptRunning(sdKey)
 	return env ~= nil and type(env[sdKey]) == "function"
 end
 
-local function inferGroupFromPath(p)
+local CLOUD_RAW = (env and type(env.__KOYOX_RAW) == "string" and env.__KOYOX_RAW ~= "")
+	and env.__KOYOX_RAW
+	or "https://raw.githubusercontent.com/Kyzxcv/KoYoX-Hub/main/"
+
+local function inferRunUrl(paths)
+	local p = paths and paths[1]
 	if type(p) ~= "string" then return nil end
 	local clean = p:gsub("^KoYoX/", "")
-	local toolName = clean:match("^Extras/([^/]+)%.lua$")
-	if toolName then return "tool:" .. toolName end
+	if clean == "Extras/ESP_Universal.lua" then
+		return CLOUD_RAW .. "run/ESP.lua"
+	end
 	local gameId = clean:match("^([^/]+)/loader%.lua$")
-	if gameId then return "game:" .. gameId end
+	if gameId then
+		return CLOUD_RAW .. "run/" .. gameId .. ".lua"
+	end
 	return nil
 end
 
-local function ensureGroupSynced(paths, onStatus)
-	if not (env and type(env.__KOYOX_ENSURE_GROUP) == "function") then return end
-	local grp = inferGroupFromPath(paths and paths[1])
-	if not grp then return end
-	pcall(env.__KOYOX_ENSURE_GROUP, grp, onStatus)
+local function httpGetStream(url)
+	local ok, body = pcall(function() return game:HttpGet(url) end)
+	if ok and type(body) == "string" and #body > 0 then return true, body end
+	local reqFn = (env and (env.request or env.http_request or (env.syn and env.syn.request)))
+		or request or http_request
+	if type(reqFn) == "function" then
+		local okR, resp = pcall(reqFn, { Url = url, Method = "GET" })
+		if okR and type(resp) == "table" and tonumber(resp.StatusCode) == 200 and type(resp.Body) == "string" then
+			return true, resp.Body
+		end
+	end
+	return false, tostring(body)
 end
 
 local function runFileAsync(paths, label, onErr, onStatus)
-	ensureGroupSynced(paths, onStatus)
+	-- 1. Dev Local-First: if local file exists on disk (e.g. FileBridge dev PC), run it immediately!
 	local found = nil
 	for _, p in ipairs(paths) do
 		if isfile and isfile(p) then
@@ -385,23 +400,42 @@ local function runFileAsync(paths, label, onErr, onStatus)
 			break
 		end
 	end
-	if not found or not loadfile then
-		if onErr then
-			onErr("File not found: " .. tostring(paths[1]))
+	if found and loadfile then
+		local fn, err = loadfile(found)
+		if not fn then
+			if onErr then onErr("Load error: " .. tostring(err)) end
+			return false
 		end
+		task.spawn(function()
+			local ok, rErr = pcall(fn)
+			if not ok then
+				warn("[KoYoX Hub] " .. tostring(label) .. " error: " .. tostring(rErr))
+			end
+		end)
+		return true
+	end
+
+	-- 2. Pure Cloud Stream: run standalone loadstring(game:HttpGet(".../run/<Game>.lua"))() in RAM!
+	local runUrl = inferRunUrl(paths)
+	if not runUrl then
+		if onErr then onErr("File not found: " .. tostring(paths[1])) end
 		return false
 	end
-	local fn, err = loadfile(found)
+	if type(onStatus) == "function" then pcall(onStatus, "Streaming...") end
+	local okH, body = httpGetStream(runUrl .. "?t=" .. tostring(os.time()))
+	if not okH then
+		if onErr then onErr("Cloud stream failed: " .. tostring(body)) end
+		return false
+	end
+	local fn, err = loadstring(body, "@" .. tostring(label))
 	if not fn then
-		if onErr then
-			onErr("Load error: " .. tostring(err))
-		end
+		if onErr then onErr("Compile error: " .. tostring(err)) end
 		return false
 	end
 	task.spawn(function()
 		local ok, rErr = pcall(fn)
 		if not ok then
-			warn("[KoYoX Hub] " .. tostring(label) .. " error: " .. tostring(rErr))
+			warn("[KoYoX Hub] " .. tostring(label) .. " stream error: " .. tostring(rErr))
 		end
 	end)
 	return true
@@ -431,8 +465,8 @@ local Win = KoYoXUI.CreateWindow({
 	GuiName = "KoYoX_VisualHub_UI",
 	Title = "KOYOX HUB",
 	Subtitle = "VELVET EDITION",
-	Version = "v6.2",
-	Badge = bridgeOnline and "BRIDGE" or "CLOUD",
+	Version = "v7.0",
+	Badge = bridgeOnline and "BRIDGE" or "STREAM",
 	BubbleTag = "HUB",
 	Width = 980,
 	Height = 612,
@@ -1034,25 +1068,6 @@ TabTools:Button("Launch / Unload KoYoX ESP Universal v4.0  [End]", "eye", functi
 	end
 end, T.Accent)
 
-TabTools:Button("Open Full KoYoX AI Companion Window  [F6]", "sparkle", function()
-	if isScriptRunning("__KOYOX_AI_SHUTDOWN") then
-		pcall(env.__KOYOX_AI_SHUTDOWN)
-		env.__KOYOX_AI_SHUTDOWN = nil
-		Win.Notify("KoYoX AI", "Closed standalone AI window", T.Sub)
-	else
-		task.spawn(function()
-			local ok = runFileAsync({ "KoYoX/Extras/KoYoX_AI.lua", "Extras/KoYoX_AI.lua" }, "KoYoX AI", function(e)
-				Win.Notify("AI Error", e, T.Rose)
-			end, function(st)
-				Win.Notify("KoYoX AI", st, T.Accent2)
-			end)
-			if ok then
-				Win.Notify("KoYoX AI", "Standalone AI Companion opened!", T.Accent2)
-			end
-		end)
-	end
-end, T.Accent2)
-
 TabTools:Section("APPEARANCE & CUTE VELVET THEMES")
 
 TabTools:Dropdown(
@@ -1072,12 +1087,6 @@ TabTools:Dropdown(
 
 TabTools:Toggle("Pastel Rainbow Border", false, function(v)
 	Win.SetRainbow(v)
-end)
-local floatingAI = nil
-TabTools:Toggle("Show Floating AI Dock", true, function(v)
-	if floatingAI then
-		floatingAI.SetVisible(v)
-	end
 end)
 TabTools:Slider("UI Scale", 75, 125, 100, "%", function(v)
 	Win.SetScale(v)
@@ -1222,188 +1231,6 @@ noteInput.FocusLost:Connect(function(enter)
 		submitNote()
 	end
 end)
-
--- ====================================================================
--- REAL FLOATING KOYOX AI DOCK (Gemini Fast Chat + Antigravity Dev Agent)
--- ====================================================================
-local aiPrevInteractionId = nil
-local aiMode = "Fast" -- "Fast" (Gemini) | "Dev" (Antigravity Watcher)
-
-local function readLocalApiKey()
-	if readfile and isfile and isfile("KoYoX/ai_key.txt") then
-		local ok, k = pcall(readfile, "KoYoX/ai_key.txt")
-		if ok and type(k) == "string" then
-			return k:gsub("%s+", "")
-		end
-	end
-	return ""
-end
-
-local function extractInteractionText(data)
-	if type(data) ~= "table" then
-		return nil
-	end
-	local out = {}
-	local function walk(n)
-		if type(n) ~= "table" then
-			return
-		end
-		if type(n.text) == "string" and n.text ~= "" then
-			table.insert(out, n.text)
-		end
-		if type(n.content) == "table" then
-			for _, it in ipairs(n.content) do
-				walk(it)
-			end
-		end
-		if type(n.parts) == "table" then
-			for _, it in ipairs(n.parts) do
-				walk(it)
-			end
-		end
-	end
-	if type(data.steps) == "table" then
-		for i = #data.steps, 1, -1 do
-			local st = data.steps[i]
-			if type(st) == "table" and (st.type == "model_output" or st.role == "model") then
-				walk(st)
-				if #out > 0 then
-					break
-				end
-			end
-		end
-	end
-	return (#out > 0) and table.concat(out, "\n") or nil
-end
-
-local function askAntigravityDev(prompt)
-	if not (writefile and readfile) then
-		return "Executor missing writefile/readfile."
-	end
-	local reqId = "hub_ai_" .. tostring(math.floor(os.clock() * 1000)) .. "_" .. tostring(math.random(100, 999))
-	local payload = {
-		id = reqId,
-		prompt = prompt,
-		game = currentGameName,
-		placeId = game.PlaceId,
-		gameId = game.GameId,
-		context = "Game: " .. currentGameName .. " (PlaceId=" .. tostring(game.PlaceId) .. ")",
-		timestamp = os.date("%Y-%m-%d %H:%M:%S"),
-	}
-	pcall(writefile, "AntigravityBridge/ai_inbox.json", HttpService:JSONEncode(payload))
-	local t0 = os.clock()
-	local sawAck = false
-	while Win.IsAlive() and (os.clock() - t0) < 160 do
-		task.wait(0.5)
-		if isfile and isfile("AntigravityBridge/ai_outbox.json") then
-			local okR, raw = pcall(readfile, "AntigravityBridge/ai_outbox.json")
-			if okR and type(raw) == "string" and raw ~= "" then
-				local okD, data = pcall(HttpService.JSONDecode, HttpService, raw)
-				if okD and type(data) == "table" and tostring(data.id) == reqId then
-					if data.status == "working" then
-						sawAck = true
-					elseif data.status == "done" or data.status == "error" then
-						return tostring(data.text or data.error or "Done.")
-					end
-				end
-			end
-		end
-		if not sawAck and (os.clock() - t0) > 8.0 then
-			return "Dev Watcher is offline on PC. Switch back to Gemini Fast mode or start KoYoX_AI_Watcher.ps1."
-		end
-	end
-	return "Timed out waiting for Antigravity."
-end
-
-local function askKoYoXAI(prompt)
-	local low = prompt:lower()
-	local m = Win.GetMetrics()
-	if low == "fps" then
-		return string.format("Current FPS: %d", math.floor(m.fps))
-	end
-	if low == "ping" then
-		return string.format("Current Ping: %d ms", math.floor(m.ping))
-	end
-	if low == "time" then
-		return "Local Time: " .. os.date("%H:%M:%S")
-	end
-	if low == "esp" then
-		runFileAsync({ "KoYoX/Extras/ESP_Universal.lua", "Extras/ESP_Universal.lua" }, "ESP Universal")
-		return "Launched KoYoX ESP Universal!"
-	end
-
-	if aiMode == "Dev" then
-		return askAntigravityDev(prompt)
-	end
-
-	local key = readLocalApiKey()
-	if key == "" then
-		return "No Gemini API key yet. Click the Gear button here to open full KoYoX AI and save your key!"
-	end
-	local reqFn = (env and (env.request or env.http_request or (env.syn and env.syn.request)))
-		or request
-		or http_request
-	if type(reqFn) ~= "function" then
-		return "Executor missing HTTP request()."
-	end
-
-	for _, modelName in ipairs({ "gemini-3.5-flash-lite", "gemini-3.1-flash-lite" }) do
-		local payload = {
-			model = modelName,
-			input = "[Game: " .. currentGameName .. "] User: " .. prompt,
-			system_instruction = "You are KoYoX AI, a cute, witty Roblox gaming buddy. Reply concisely (1-3 short sentences) in the SAME language the user writes (Thai or English).",
-			store = true,
-		}
-		if aiPrevInteractionId then
-			payload.previous_interaction_id = aiPrevInteractionId
-		end
-		local okR, resp = pcall(reqFn, {
-			Url = "https://generativelanguage.googleapis.com/v1/interactions",
-			Method = "POST",
-			Headers = { ["Content-Type"] = "application/json", ["x-goog-api-key"] = key },
-			Body = HttpService:JSONEncode(payload),
-		})
-		if okR and type(resp) == "table" then
-			local code = tonumber(resp.StatusCode or resp.status_code) or 0
-			local okD, parsed = pcall(HttpService.JSONDecode, HttpService, tostring(resp.Body or resp.body or ""))
-			if code >= 200 and code < 300 and okD and type(parsed) == "table" then
-				if type(parsed.id) == "string" then
-					aiPrevInteractionId = parsed.id
-				end
-				local txt = extractInteractionText(parsed)
-				if txt then
-					return txt
-				end
-			else
-				aiPrevInteractionId = nil
-			end
-		end
-	end
-	return "Gemini is busy right now, try again in a second!"
-end
-
-floatingAI = Win:CreateFloatingAI({
-	Title = "KOYOX AI",
-	Sub = "Gemini Fast",
-	Placeholder = "Chat with KoYoX AI (or fps / ping / esp)...",
-	OnSend = askKoYoXAI,
-	OnModeToggle = function()
-		if aiMode == "Fast" then
-			aiMode = "Dev"
-			return "Dev Agent", T.Mint
-		else
-			aiMode = "Fast"
-			return "Gemini Fast", T.Accent
-		end
-	end,
-	OnGear = function()
-		runFileAsync({ "KoYoX/Extras/KoYoX_AI.lua", "Extras/KoYoX_AI.lua" }, "KoYoX AI")
-	end,
-})
-floatingAI.AddMessage(
-	"Hi! Click 'Gemini Fast' at the top of this box to switch between Gemini Chat and Antigravity Dev Agent.",
-	false
-)
 
 -- ====================================================================
 -- Live Telemetry Binding (Updates Dashboard + Ping Graph every 1s)
