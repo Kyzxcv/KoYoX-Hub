@@ -359,7 +359,25 @@ local function isScriptRunning(sdKey)
 	return env ~= nil and type(env[sdKey]) == "function"
 end
 
-local function runFileAsync(paths, label, onErr)
+local function inferGroupFromPath(p)
+	if type(p) ~= "string" then return nil end
+	local clean = p:gsub("^KoYoX/", "")
+	local toolName = clean:match("^Extras/([^/]+)%.lua$")
+	if toolName then return "tool:" .. toolName end
+	local gameId = clean:match("^([^/]+)/loader%.lua$")
+	if gameId then return "game:" .. gameId end
+	return nil
+end
+
+local function ensureGroupSynced(paths, onStatus)
+	if not (env and type(env.__KOYOX_ENSURE_GROUP) == "function") then return end
+	local grp = inferGroupFromPath(paths and paths[1])
+	if not grp then return end
+	pcall(env.__KOYOX_ENSURE_GROUP, grp, onStatus)
+end
+
+local function runFileAsync(paths, label, onErr, onStatus)
+	ensureGroupSynced(paths, onStatus)
 	local found = nil
 	for _, p in ipairs(paths) do
 		if isfile and isfile(p) then
@@ -413,7 +431,7 @@ local Win = KoYoXUI.CreateWindow({
 	GuiName = "KoYoX_VisualHub_UI",
 	Title = "KOYOX HUB",
 	Subtitle = "VELVET EDITION",
-	Version = "v6.1",
+	Version = "v6.2",
 	Badge = bridgeOnline and "BRIDGE" or "CLOUD",
 	BubbleTag = "HUB",
 	Width = 980,
@@ -776,19 +794,29 @@ for idx, entry in ipairs(sortedGames) do
 		tween(cStroke, 0.20, { Color = matched and T.Accent2 or T.White, Transparency = matched and 0.15 or 0.88 })
 	end)
 
+	local isLaunching = false
 	btn.MouseButton1Click:Connect(function()
+		if isLaunching then return end
+		isLaunching = true
 		Win.Ripple(btn)
 		btn.Text = "Launching..."
-		local ok = runFileAsync(g.loaders, g.name, function(err)
-			Win.Notify("Launch Error", err, T.Rose)
-			btn.Text = "Launch " .. g.name
-		end)
-		if ok then
-			Win.Notify("Launching", g.name .. " started!", T.Mint)
-			task.delay(0.35, function()
-				Win.Destroy(false)
+		task.spawn(function()
+			local ok = runFileAsync(g.loaders, g.name, function(err)
+				isLaunching = false
+				Win.Notify("Launch Error", err, T.Rose)
+				btn.Text = "Launch " .. g.name
+			end, function(st)
+				btn.Text = st
 			end)
-		end
+			if ok then
+				Win.Notify("Launching", g.name .. " started!", T.Mint)
+				task.delay(0.35, function()
+					Win.Destroy(false)
+				end)
+			else
+				isLaunching = false
+			end
+		end)
 	end)
 
 	Win.OnThemeChanged(function()
@@ -985,19 +1013,24 @@ TabTools:Button("Launch / Unload KoYoX ESP Universal v4.0  [End]", "eye", functi
 		env.__KOYOX_ESP_SHUTDOWN = nil
 		Win.Notify("ESP Universal", "Unloaded cleanly", T.Sub)
 	else
-		local ok = runFileAsync(
-			{ "KoYoX/Extras/ESP_Universal.lua", "Extras/ESP_Universal.lua" },
-			"ESP Universal",
-			function(e)
-				Win.Notify("ESP Error", e, T.Rose)
+		task.spawn(function()
+			local ok = runFileAsync(
+				{ "KoYoX/Extras/ESP_Universal.lua", "Extras/ESP_Universal.lua" },
+				"ESP Universal",
+				function(e)
+					Win.Notify("ESP Error", e, T.Rose)
+				end,
+				function(st)
+					Win.Notify("ESP Universal", st, T.Accent2)
+				end
+			)
+			if ok then
+				Win.Notify("ESP Universal", "Started! Press [End] to hide silently", T.Mint)
+				task.delay(0.3, function()
+					Win.SetVisible(false)
+				end)
 			end
-		)
-		if ok then
-			Win.Notify("ESP Universal", "Started! Press [End] to hide silently", T.Mint)
-			task.delay(0.3, function()
-				Win.SetVisible(false)
-			end)
-		end
+		end)
 	end
 end, T.Accent)
 
@@ -1007,12 +1040,16 @@ TabTools:Button("Open Full KoYoX AI Companion Window  [F6]", "sparkle", function
 		env.__KOYOX_AI_SHUTDOWN = nil
 		Win.Notify("KoYoX AI", "Closed standalone AI window", T.Sub)
 	else
-		local ok = runFileAsync({ "KoYoX/Extras/KoYoX_AI.lua", "Extras/KoYoX_AI.lua" }, "KoYoX AI", function(e)
-			Win.Notify("AI Error", e, T.Rose)
+		task.spawn(function()
+			local ok = runFileAsync({ "KoYoX/Extras/KoYoX_AI.lua", "Extras/KoYoX_AI.lua" }, "KoYoX AI", function(e)
+				Win.Notify("AI Error", e, T.Rose)
+			end, function(st)
+				Win.Notify("KoYoX AI", st, T.Accent2)
+			end)
+			if ok then
+				Win.Notify("KoYoX AI", "Standalone AI Companion opened!", T.Accent2)
+			end
 		end)
-		if ok then
-			Win.Notify("KoYoX AI", "Standalone AI Companion opened!", T.Accent2)
-		end
 	end
 end, T.Accent2)
 

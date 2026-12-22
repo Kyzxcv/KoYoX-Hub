@@ -1,8 +1,9 @@
 --====================================================================
---  KOYOX CLOUD LOADER v2.0 | Kuromi Velvet Edition
+--  KOYOX CLOUD LOADER v3.0 | Instant Core + Parallel Lazy Sync
 --  Friends run ONE line:
 --    loadstring(game:HttpGet("https://raw.githubusercontent.com/Kyzxcv/KoYoX-Hub/main/Load.lua"))()
---  Auto-syncs all files into workspace/KoYoX/ and launches Hub.lua!
+--  Boot downloads ONLY 5 core files in parallel (~1s!) + per-file MD5 diff!
+--  Individual games & tools sync on-demand in <1s when launched from Hub!
 --====================================================================
 
 local HttpService  = game:GetService("HttpService")
@@ -19,7 +20,9 @@ local RAW_BASE = string.format("https://raw.githubusercontent.com/%s/%s/", REPO,
 
 local ROOT_DIR   = "KoYoX"
 local VER_FILE   = ROOT_DIR .. "/.remote_ver"
+local HASH_FILE  = ROOT_DIR .. "/.file_hashes.json"
 local THEME_FILE = ROOT_DIR .. "/theme.txt"
+local MAX_WORKERS = 6
 
 -- Cozy Pastel Theme Palettes (Matches KoYoX_UI.lua!)
 local Themes = {
@@ -333,45 +336,123 @@ if not manifest then
 end
 
 local remoteVer = tostring(manifest.version or "0")
-local localVer = ""
-if isfile(VER_FILE) then
-	local okV, v = pcall(readfile, VER_FILE)
-	if okV and type(v) == "string" then localVer = v:gsub("%s+", "") end
-end
 
-local toDownload = {}
-local needFullSync = (localVer ~= remoteVer)
-for _, entry in ipairs(manifest.files) do
-	local remoteRel = (type(entry) == "table") and tostring(entry.remote or entry.path or "") or tostring(entry)
-	local localRel = (type(entry) == "table") and tostring(entry.localPath or entry.path or remoteRel) or tostring(entry)
-	if remoteRel ~= "" and remoteRel ~= "Load.lua" and remoteRel ~= "manifest.json" then
-		local localPath = ROOT_DIR .. "/" .. localRel
-		if needFullSync or not isfile(localPath) then
-			table.insert(toDownload, { remote = remoteRel, rel = localRel, dst = localPath })
-		end
+-- Per-file hash cache so ONLY genuinely changed/missing files are ever downloaded!
+local localHashes = {}
+if isfile(HASH_FILE) then
+	local okH, rawH = pcall(readfile, HASH_FILE)
+	if okH and type(rawH) == "string" and rawH ~= "" then
+		local okD, decH = pcall(HttpService.JSONDecode, HttpService, rawH)
+		if okD and type(decH) == "table" then localHashes = decH end
 	end
 end
 
+local function saveLocalHashes()
+	if makefolder and (not isfolder or not isfolder(ROOT_DIR)) then pcall(makefolder, ROOT_DIR) end
+	local okE, enc = pcall(HttpService.JSONEncode, HttpService, localHashes)
+	if okE and type(enc) == "string" then pcall(writefile, HASH_FILE, enc) end
+end
+
+local function inferGroup(remoteRel, explicitGroup)
+	if type(explicitGroup) == "string" and explicitGroup ~= "" then return explicitGroup end
+	local g = remoteRel:match("^games/([^/]+)/")
+	if g then return "game:" .. g end
+	local t = remoteRel:match("^tools/([^/]+)%.lua$")
+	if t then return "tool:" .. t end
+	return "core"
+end
+
+-- Parallel worker-pool downloader (up to 6 concurrent HTTP requests!)
+local function downloadBatchParallel(items, onStep)
+	local total = #items
+	if total == 0 then return 0 end
+	if makefolder and (not isfolder or not isfolder(ROOT_DIR)) then pcall(makefolder, ROOT_DIR) end
+	local nextIdx, doneCount, failed = 1, 0, 0
+	local workers = math.min(MAX_WORKERS, total)
+	for _ = 1, workers do
+		task.spawn(function()
+			while true do
+				local i = nextIdx
+				if i > total then break end
+				nextIdx = i + 1
+				local item = items[i]
+				local okF, body = httpGetRaw(RAW_BASE .. urlEncodePath(item.remote) .. cacheBust)
+				if okF then
+					ensureFolderPath(item.dst)
+					pcall(writefile, item.dst, body)
+					if item.hash ~= "" then
+						localHashes[item.rel] = item.hash
+					else
+						localHashes[item.rel] = remoteVer
+					end
+				else
+					failed = failed + 1
+				end
+				doneCount = doneCount + 1
+				if type(onStep) == "function" then
+					pcall(onStep, doneCount, total, item.rel)
+				end
+			end
+		end)
+	end
+	while doneCount < total do
+		task.wait(0.04)
+	end
+	saveLocalHashes()
+	return failed
+end
+
+local function collectGroupDiff(wantGroup)
+	local list = {}
+	for _, entry in ipairs(manifest.files) do
+		local remoteRel = (type(entry) == "table") and tostring(entry.remote or entry.path or "") or tostring(entry)
+		local localRel  = (type(entry) == "table") and tostring(entry.localPath or entry.path or remoteRel) or tostring(entry)
+		local hashVal   = (type(entry) == "table" and type(entry.hash) == "string") and entry.hash or ""
+		local grp       = inferGroup(remoteRel, type(entry) == "table" and entry.group or nil)
+		if remoteRel ~= "" and remoteRel ~= "Load.lua" and remoteRel ~= "manifest.json" and grp == wantGroup then
+			local dst = ROOT_DIR .. "/" .. localRel
+			local wantSig = (hashVal ~= "") and hashVal or remoteVer
+			local haveFile = isfile(dst)
+			if (not haveFile) or (localHashes[localRel] ~= wantSig) then
+				table.insert(list, { remote = remoteRel, rel = localRel, dst = dst, hash = hashVal })
+			end
+		end
+	end
+	return list
+end
+
+-- Expose fast on-demand group sync to KoYoX Hub (downloads ONLY the game/tool you click!)
+if env then
+	env.__KOYOX_ENSURE_GROUP = function(groupKey, onStatus)
+		local diff = collectGroupDiff(tostring(groupKey or ""))
+		if #diff == 0 then return true, 0 end
+		if type(onStatus) == "function" then
+			pcall(onStatus, string.format("Syncing 0/%d...", #diff))
+		end
+		local failed = downloadBatchParallel(diff, function(done, tot)
+			if type(onStatus) == "function" then
+				pcall(onStatus, string.format("Syncing %d/%d...", done, tot))
+			end
+		end)
+		return (failed == 0), #diff
+	end
+end
+
+-- Startup ONLY syncs CORE (5 files) in parallel -> ~1 second boot!
+local toDownload = collectGroupDiff("core")
 if #toDownload == 0 then
-	setProgress(1, "KoYoX is up to date! Launching Hub...", "Version " .. remoteVer)
+	pcall(writefile, VER_FILE, remoteVer)
+	setProgress(1, "KoYoX Core ready! Instant launch...", "Version " .. remoteVer .. " (On-Demand Games)")
 	dot.BackgroundColor3 = T.Mint
 else
-	if makefolder and (not isfolder or not isfolder(ROOT_DIR)) then pcall(makefolder, ROOT_DIR) end
-	local failed = 0
-	for i, item in ipairs(toDownload) do
-		local frac = 0.15 + (0.80 * (i / #toDownload))
-		setProgress(frac, string.format("Syncing (%d/%d): %s", i, #toDownload, item.rel), "Version " .. remoteVer)
-		local okF, body = httpGetRaw(RAW_BASE .. urlEncodePath(item.remote) .. cacheBust)
-		if okF then
-			ensureFolderPath(item.dst)
-			pcall(writefile, item.dst, body)
-		else
-			failed = failed + 1
-		end
-	end
+	setProgress(0.22, string.format("Fast-syncing %d core files...", #toDownload), "Version " .. remoteVer)
+	local failed = downloadBatchParallel(toDownload, function(done, tot, rel)
+		local frac = 0.22 + (0.74 * (done / tot))
+		setProgress(frac, string.format("Core (%d/%d): %s", done, tot, rel), "Version " .. remoteVer)
+	end)
 	if failed == 0 then
 		pcall(writefile, VER_FILE, remoteVer)
-		setProgress(1, "Update complete! Launching KoYoX Hub...", "Version " .. remoteVer .. " Ready")
+		setProgress(1, "Core ready! Launching KoYoX Hub...", "Version " .. remoteVer .. " (On-Demand Games)")
 		dot.BackgroundColor3 = T.Mint
 	else
 		setProgress(1, string.format("Synced with %d warnings. Launching Hub...", failed), "Version " .. remoteVer)
@@ -379,8 +460,8 @@ else
 	end
 end
 
-closeSplash(0.45)
-task.delay(0.25, function()
+closeSplash(0.28)
+task.delay(0.12, function()
 	if isfile(ROOT_DIR .. "/Hub.lua") then
 		local fn, err = loadfile(ROOT_DIR .. "/Hub.lua")
 		if fn then

@@ -2,396 +2,552 @@
     "branch":  "main",
     "files":  [
                   {
-                      "size":  45022,
+                      "size":  46102,
+                      "group":  "core",
+                      "hash":  "13185377",
                       "localPath":  "Hub.lua",
                       "remote":  "Hub.lua"
                   },
                   {
                       "size":  121037,
+                      "group":  "core",
+                      "hash":  "67781866",
                       "localPath":  "KoYoX_UI.lua",
                       "remote":  "KoYoX_UI.lua"
                   },
                   {
                       "size":  17993,
+                      "group":  "core",
+                      "hash":  "1fc08dc6",
                       "localPath":  "KoYoX_WindAdapter.lua",
                       "remote":  "KoYoX_WindAdapter.lua"
                   },
                   {
                       "size":  28172,
+                      "group":  "core",
+                      "hash":  "e555468f",
                       "localPath":  "KoYoX_RvxAdapter.lua",
                       "remote":  "KoYoX_RvxAdapter.lua"
                   },
                   {
                       "size":  317962,
+                      "group":  "core",
+                      "hash":  "81d5b60a",
                       "localPath":  "koyox_logo.png",
                       "remote":  "assets/koyox_logo.png"
                   },
                   {
                       "size":  74753,
+                      "group":  "tool:ESP_Universal",
+                      "hash":  "fab86597",
                       "localPath":  "Extras/ESP_Universal.lua",
                       "remote":  "tools/ESP_Universal.lua"
                   },
                   {
                       "size":  69237,
+                      "group":  "tool:KoYoX_AI",
+                      "hash":  "9a7263d8",
                       "localPath":  "Extras/KoYoX_AI.lua",
                       "remote":  "tools/KoYoX_AI.lua"
                   },
                   {
                       "size":  61921,
+                      "group":  "game:StandupRight",
+                      "hash":  "4483c039",
                       "localPath":  "StandupRight/01_core.lua",
                       "remote":  "games/StandupRight/01_core.lua"
                   },
                   {
                       "size":  55703,
+                      "group":  "game:StandupRight",
+                      "hash":  "70a68782",
                       "localPath":  "StandupRight/02_ui_base.lua",
                       "remote":  "games/StandupRight/02_ui_base.lua"
                   },
                   {
                       "size":  106818,
+                      "group":  "game:StandupRight",
+                      "hash":  "471ca5e5",
                       "localPath":  "StandupRight/03_tabs_main.lua",
                       "remote":  "games/StandupRight/03_tabs_main.lua"
                   },
                   {
                       "size":  101976,
+                      "group":  "game:StandupRight",
+                      "hash":  "5baf09fe",
                       "localPath":  "StandupRight/04_tabs_features.lua",
                       "remote":  "games/StandupRight/04_tabs_features.lua"
                   },
                   {
                       "size":  88119,
+                      "group":  "game:StandupRight",
+                      "hash":  "31524ef6",
                       "localPath":  "StandupRight/05_tabs_misc.lua",
                       "remote":  "games/StandupRight/05_tabs_misc.lua"
                   },
                   {
                       "size":  199475,
+                      "group":  "game:StandupRight",
+                      "hash":  "e04e56f2",
                       "localPath":  "StandupRight/06_combat.lua",
                       "remote":  "games/StandupRight/06_combat.lua"
                   },
                   {
                       "size":  2,
+                      "group":  "game:StandupRight",
+                      "hash":  "ea5d2f1c",
                       "localPath":  "StandupRight/build.txt",
                       "remote":  "games/StandupRight/build.txt"
                   },
                   {
                       "size":  11661,
+                      "group":  "game:StandupRight",
+                      "hash":  "b8d3aad4",
                       "localPath":  "StandupRight/loader.lua",
                       "remote":  "games/StandupRight/loader.lua"
                   },
                   {
                       "size":  31661,
+                      "group":  "game:ShinobiOrigins",
+                      "hash":  "ac948914",
                       "localPath":  "ShinobiOrigins/01_core.lua",
                       "remote":  "games/ShinobiOrigins/01_core.lua"
                   },
                   {
                       "size":  47074,
+                      "group":  "game:ShinobiOrigins",
+                      "hash":  "aad00704",
                       "localPath":  "ShinobiOrigins/02_farm.lua",
                       "remote":  "games/ShinobiOrigins/02_farm.lua"
                   },
                   {
                       "size":  71564,
+                      "group":  "game:ShinobiOrigins",
+                      "hash":  "c40cc2d3",
                       "localPath":  "ShinobiOrigins/03_ui.lua",
                       "remote":  "games/ShinobiOrigins/03_ui.lua"
                   },
                   {
                       "size":  2,
+                      "group":  "game:ShinobiOrigins",
+                      "hash":  "d3d94468",
                       "localPath":  "ShinobiOrigins/build.txt",
                       "remote":  "games/ShinobiOrigins/build.txt"
                   },
                   {
                       "size":  11941,
+                      "group":  "game:ShinobiOrigins",
+                      "hash":  "c6ca0c40",
                       "localPath":  "ShinobiOrigins/loader.lua",
                       "remote":  "games/ShinobiOrigins/loader.lua"
                   },
                   {
                       "size":  20123,
+                      "group":  "game:BizarreStandForge",
+                      "hash":  "0d623742",
                       "localPath":  "BizarreStandForge/01_core.lua",
                       "remote":  "games/BizarreStandForge/01_core.lua"
                   },
                   {
                       "size":  56091,
+                      "group":  "game:BizarreStandForge",
+                      "hash":  "d37ea0bb",
                       "localPath":  "BizarreStandForge/02_features.lua",
                       "remote":  "games/BizarreStandForge/02_features.lua"
                   },
                   {
                       "size":  65969,
+                      "group":  "game:BizarreStandForge",
+                      "hash":  "75c08c17",
                       "localPath":  "BizarreStandForge/03_ui.lua",
                       "remote":  "games/BizarreStandForge/03_ui.lua"
                   },
                   {
                       "size":  1,
+                      "group":  "game:BizarreStandForge",
+                      "hash":  "1679091c",
                       "localPath":  "BizarreStandForge/build.txt",
                       "remote":  "games/BizarreStandForge/build.txt"
                   },
                   {
                       "size":  11268,
+                      "group":  "game:BizarreStandForge",
+                      "hash":  "0dd08f21",
                       "localPath":  "BizarreStandForge/loader.lua",
                       "remote":  "games/BizarreStandForge/loader.lua"
                   },
                   {
                       "size":  4,
+                      "group":  "game:PrimalEvolved",
+                      "hash":  "22920780",
                       "localPath":  "PrimalEvolved/build.txt",
                       "remote":  "games/PrimalEvolved/build.txt"
                   },
                   {
                       "size":  59610,
+                      "group":  "game:PrimalEvolved",
+                      "hash":  "0415d169",
                       "localPath":  "PrimalEvolved/loader.lua",
                       "remote":  "games/PrimalEvolved/loader.lua"
                   },
                   {
                       "size":  2,
+                      "group":  "game:SpinAndHide",
+                      "hash":  "26ab0db9",
                       "localPath":  "SpinAndHide/build.txt",
                       "remote":  "games/SpinAndHide/build.txt"
                   },
                   {
                       "size":  53704,
+                      "group":  "game:SpinAndHide",
+                      "hash":  "d39bb9f9",
                       "localPath":  "SpinAndHide/loader.lua",
                       "remote":  "games/SpinAndHide/loader.lua"
                   },
                   {
                       "size":  2,
+                      "group":  "game:BuildABoat",
+                      "hash":  "26ab0db9",
                       "localPath":  "BuildABoat/build.txt",
                       "remote":  "games/BuildABoat/build.txt"
                   },
                   {
                       "size":  15589,
+                      "group":  "game:BuildABoat",
+                      "hash":  "08e76f58",
                       "localPath":  "BuildABoat/loader.lua",
                       "remote":  "games/BuildABoat/loader.lua"
                   },
                   {
                       "size":  1,
+                      "group":  "game:Brookhaven",
+                      "hash":  "c4ca4238",
                       "localPath":  "Brookhaven/build.txt",
                       "remote":  "games/Brookhaven/build.txt"
                   },
                   {
                       "size":  1363,
+                      "group":  "game:Brookhaven",
+                      "hash":  "ec37cd74",
                       "localPath":  "Brookhaven/loader.lua",
                       "remote":  "games/Brookhaven/loader.lua"
                   },
                   {
                       "size":  309827,
+                      "group":  "game:Brookhaven",
+                      "hash":  "514d96fa",
                       "localPath":  "Brookhaven/module.lua",
                       "remote":  "games/Brookhaven/module.lua"
                   },
                   {
                       "size":  1,
+                      "group":  "game:Fisch",
+                      "hash":  "c4ca4238",
                       "localPath":  "Fisch/build.txt",
                       "remote":  "games/Fisch/build.txt"
                   },
                   {
                       "size":  1314,
+                      "group":  "game:Fisch",
+                      "hash":  "c43a8504",
                       "localPath":  "Fisch/loader.lua",
                       "remote":  "games/Fisch/loader.lua"
                   },
                   {
                       "size":  28370,
+                      "group":  "game:Fisch",
+                      "hash":  "a03b34bc",
                       "localPath":  "Fisch/module.lua",
                       "remote":  "games/Fisch/module.lua"
                   },
                   {
                       "size":  1,
+                      "group":  "game:ISailueatarchiwa",
+                      "hash":  "c4ca4238",
                       "localPath":  "ISailueatarchiwa/build.txt",
                       "remote":  "games/ISailueatarchiwa/build.txt"
                   },
                   {
                       "size":  1383,
+                      "group":  "game:ISailueatarchiwa",
+                      "hash":  "d00db582",
                       "localPath":  "ISailueatarchiwa/loader.lua",
                       "remote":  "games/ISailueatarchiwa/loader.lua"
                   },
                   {
                       "size":  383451,
+                      "group":  "game:ISailueatarchiwa",
+                      "hash":  "68e6556a",
                       "localPath":  "ISailueatarchiwa/module.lua",
                       "remote":  "games/ISailueatarchiwa/module.lua"
                   },
                   {
                       "size":  1,
+                      "group":  "game:MahanakhonRacing",
+                      "hash":  "c4ca4238",
                       "localPath":  "MahanakhonRacing/build.txt",
                       "remote":  "games/MahanakhonRacing/build.txt"
                   },
                   {
                       "size":  1411,
+                      "group":  "game:MahanakhonRacing",
+                      "hash":  "12213833",
                       "localPath":  "MahanakhonRacing/loader.lua",
                       "remote":  "games/MahanakhonRacing/loader.lua"
                   },
                   {
                       "size":  535424,
+                      "group":  "game:MahanakhonRacing",
+                      "hash":  "0f4aa171",
                       "localPath":  "MahanakhonRacing/module.lua",
                       "remote":  "games/MahanakhonRacing/module.lua"
                   },
                   {
                       "size":  1,
+                      "group":  "game:RiverHunter",
+                      "hash":  "c4ca4238",
                       "localPath":  "RiverHunter/build.txt",
                       "remote":  "games/RiverHunter/build.txt"
                   },
                   {
                       "size":  1369,
+                      "group":  "game:RiverHunter",
+                      "hash":  "21d7acb7",
                       "localPath":  "RiverHunter/loader.lua",
                       "remote":  "games/RiverHunter/loader.lua"
                   },
                   {
                       "size":  770281,
+                      "group":  "game:RiverHunter",
+                      "hash":  "90899d81",
                       "localPath":  "RiverHunter/module.lua",
                       "remote":  "games/RiverHunter/module.lua"
                   },
                   {
                       "size":  1,
+                      "group":  "game:SniperArena",
+                      "hash":  "c4ca4238",
                       "localPath":  "SniperArena/build.txt",
                       "remote":  "games/SniperArena/build.txt"
                   },
                   {
                       "size":  1561,
+                      "group":  "game:SniperArena",
+                      "hash":  "c83314ab",
                       "localPath":  "SniperArena/loader.lua",
                       "remote":  "games/SniperArena/loader.lua"
                   },
                   {
                       "size":  84559,
+                      "group":  "game:SniperArena",
+                      "hash":  "2271ee94",
                       "localPath":  "SniperArena/module.lua",
                       "remote":  "games/SniperArena/module.lua"
                   },
                   {
                       "size":  1,
+                      "group":  "game:UrbanReload",
+                      "hash":  "c4ca4238",
                       "localPath":  "UrbanReload/build.txt",
                       "remote":  "games/UrbanReload/build.txt"
                   },
                   {
                       "size":  1366,
+                      "group":  "game:UrbanReload",
+                      "hash":  "ba2819d2",
                       "localPath":  "UrbanReload/loader.lua",
                       "remote":  "games/UrbanReload/loader.lua"
                   },
                   {
                       "size":  149962,
+                      "group":  "game:UrbanReload",
+                      "hash":  "24e5bdf2",
                       "localPath":  "UrbanReload/module.lua",
                       "remote":  "games/UrbanReload/module.lua"
                   },
                   {
                       "size":  1,
+                      "group":  "game:EightBallDuels",
+                      "hash":  "c4ca4238",
                       "localPath":  "EightBallDuels/build.txt",
                       "remote":  "games/EightBallDuels/build.txt"
                   },
                   {
                       "size":  1610,
+                      "group":  "game:EightBallDuels",
+                      "hash":  "e2ba0961",
                       "localPath":  "EightBallDuels/loader.lua",
                       "remote":  "games/EightBallDuels/loader.lua"
                   },
                   {
                       "size":  37333,
+                      "group":  "game:EightBallDuels",
+                      "hash":  "5693c12a",
                       "localPath":  "EightBallDuels/module.lua",
                       "remote":  "games/EightBallDuels/module.lua"
                   },
                   {
                       "size":  3,
+                      "group":  "game:StandingUpright",
+                      "hash":  "fa84f696",
                       "localPath":  "StandingUpright/build.txt",
                       "remote":  "games/StandingUpright/build.txt"
                   },
                   {
                       "size":  202010,
+                      "group":  "game:StandingUpright",
+                      "hash":  "92e2f24e",
                       "localPath":  "StandingUpright/loader.lua",
                       "remote":  "games/StandingUpright/loader.lua"
                   },
                   {
                       "size":  2,
+                      "group":  "game:RarestThaiWord",
+                      "hash":  "84bc3da1",
                       "localPath":  "RarestThaiWord/build.txt",
                       "remote":  "games/RarestThaiWord/build.txt"
                   },
                   {
                       "size":  87784,
+                      "group":  "game:RarestThaiWord",
+                      "hash":  "d0696c69",
                       "localPath":  "RarestThaiWord/loader.lua",
                       "remote":  "games/RarestThaiWord/loader.lua"
                   },
                   {
                       "size":  119218,
+                      "group":  "game:RarestThaiWord",
+                      "hash":  "228a0a82",
                       "localPath":  "RarestThaiWord/wordbank.lua",
                       "remote":  "games/RarestThaiWord/wordbank.lua"
                   },
                   {
                       "size":  1,
+                      "group":  "game:AmuletStreet",
+                      "hash":  "c4ca4238",
                       "localPath":  "AmuletStreet/build.txt",
                       "remote":  "games/AmuletStreet/build.txt"
                   },
                   {
                       "size":  1587,
+                      "group":  "game:AmuletStreet",
+                      "hash":  "d51b34a1",
                       "localPath":  "AmuletStreet/loader.lua",
                       "remote":  "games/AmuletStreet/loader.lua"
                   },
                   {
                       "size":  56320,
+                      "group":  "game:AmuletStreet",
+                      "hash":  "367e3705",
                       "localPath":  "AmuletStreet/module.lua",
                       "remote":  "games/AmuletStreet/module.lua"
                   },
                   {
                       "size":  1,
+                      "group":  "game:KontaiNative",
+                      "hash":  "c4ca4238",
                       "localPath":  "KontaiNative/build.txt",
                       "remote":  "games/KontaiNative/build.txt"
                   },
                   {
                       "size":  1383,
+                      "group":  "game:KontaiNative",
+                      "hash":  "dd210af3",
                       "localPath":  "KontaiNative/loader.lua",
                       "remote":  "games/KontaiNative/loader.lua"
                   },
                   {
                       "size":  309029,
+                      "group":  "game:KontaiNative",
+                      "hash":  "bc461a31",
                       "localPath":  "KontaiNative/module.lua",
                       "remote":  "games/KontaiNative/module.lua"
                   },
                   {
                       "size":  1,
+                      "group":  "game:MurderMystery2",
+                      "hash":  "c4ca4238",
                       "localPath":  "MurderMystery2/build.txt",
                       "remote":  "games/MurderMystery2/build.txt"
                   },
                   {
                       "size":  1365,
+                      "group":  "game:MurderMystery2",
+                      "hash":  "42b64fa4",
                       "localPath":  "MurderMystery2/loader.lua",
                       "remote":  "games/MurderMystery2/loader.lua"
                   },
                   {
                       "size":  102786,
+                      "group":  "game:MurderMystery2",
+                      "hash":  "160b89a3",
                       "localPath":  "MurderMystery2/module.lua",
                       "remote":  "games/MurderMystery2/module.lua"
                   },
                   {
                       "size":  1,
+                      "group":  "game:PrisonLife",
+                      "hash":  "c4ca4238",
                       "localPath":  "PrisonLife/build.txt",
                       "remote":  "games/PrisonLife/build.txt"
                   },
                   {
                       "size":  1362,
+                      "group":  "game:PrisonLife",
+                      "hash":  "dc38a4eb",
                       "localPath":  "PrisonLife/loader.lua",
                       "remote":  "games/PrisonLife/loader.lua"
                   },
                   {
                       "size":  105485,
+                      "group":  "game:PrisonLife",
+                      "hash":  "1d49906a",
                       "localPath":  "PrisonLife/module.lua",
                       "remote":  "games/PrisonLife/module.lua"
                   },
                   {
                       "size":  1,
+                      "group":  "game:BladeBall",
+                      "hash":  "c4ca4238",
                       "localPath":  "BladeBall/build.txt",
                       "remote":  "games/BladeBall/build.txt"
                   },
                   {
                       "size":  1639,
+                      "group":  "game:BladeBall",
+                      "hash":  "47aa4b02",
                       "localPath":  "BladeBall/loader.lua",
                       "remote":  "games/BladeBall/loader.lua"
                   },
                   {
                       "size":  542490,
+                      "group":  "game:BladeBall",
+                      "hash":  "4d08219f",
                       "localPath":  "BladeBall/module.lua",
                       "remote":  "games/BladeBall/module.lua"
                   },
                   {
                       "size":  1,
+                      "group":  "game:NightsInTheForest",
+                      "hash":  "c4ca4238",
                       "localPath":  "NightsInTheForest/build.txt",
                       "remote":  "games/NightsInTheForest/build.txt"
                   },
                   {
                       "size":  1716,
+                      "group":  "game:NightsInTheForest",
+                      "hash":  "2c153942",
                       "localPath":  "NightsInTheForest/loader.lua",
                       "remote":  "games/NightsInTheForest/loader.lua"
                   },
                   {
                       "size":  582112,
+                      "group":  "game:NightsInTheForest",
+                      "hash":  "edd0371f",
                       "localPath":  "NightsInTheForest/module.lua",
                       "remote":  "games/NightsInTheForest/module.lua"
                   }
               ],
-    "version":  "v20261222-194139",
+    "version":  "v20261222-205132",
     "repo":  "Kyzxcv/KoYoX-Hub"
 }
