@@ -21,7 +21,6 @@ end
 
 local FILES = {
     { key = "KoYoX_UI.lua", remote = "KoYoX_UI.lua" },
-    { key = "KoYoX_WindAdapter.lua", remote = "KoYoX_WindAdapter.lua" },
     { key = "KontaiNative/loader.lua", remote = "games/KontaiNative/loader.lua" },
     { key = "KontaiNative/module.lua", remote = "games/KontaiNative/module.lua" },
 }

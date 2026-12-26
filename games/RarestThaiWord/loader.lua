@@ -1,9 +1,9 @@
 --====================================================================
---  KOYOX | RAREST THAI WORD v1.4.0 (Word Bank Viewer + Fast Random Timing)
---  Build #7 | PlaceId: 119866158411639 | GameId: 10776383589
---  NEW: Built-in Topic Verified-Words Viewer inside Word Bank tab (never overwritten by AFK!)
---  NEW: Fast Non-Uniform Randomized Answer Timing (Min/Max Jitter + Random Keystrokes)
---  UTF-8 Safe Thai Parser + Self-Adapting AFK 1v1 Bot Harvester + Mirrored JSON Bank
+--  KOYOX | RAREST THAI WORD v1.4.3 (Pin Best Verified Word + Turbo Harvest)
+--  Build #10 | PlaceId: 119866158411639 | GameId: 10776383589
+--  NEW: Always Pins Your Highest-Tier/Score Previously Answered Word at Slot #1!
+--  NEW: Multi-Player Reveal Harvest + Turbo 6P Party / Busy Human Tables
+--  Anti-Obvious Legend AI + Word Bank Viewer + Fast Random Timing + Mirrored JSON Bank
 --  Hotkeys: [RightShift] Minimize Bubble | [End] Silent Stealth Hide
 --====================================================================
 
@@ -240,7 +240,7 @@ local function normPrompt(s)
     return tostring(s or ""):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
 end
 
-local function recordLearnedWord(topicId, word, tier, share)
+local function recordLearnedWord(topicId, word, tier, share, pts)
     if type(topicId) ~= "string" or topicId == "" then return false end
     local w = tostring(word or ""):gsub("^%s+", ""):gsub("%s+$", "")
     local t = tonumber(tier) or 0
@@ -248,10 +248,17 @@ local function recordLearnedWord(topicId, word, tier, share)
     if type(LEARNED_BANK[topicId]) ~= "table" then LEARNED_BANK[topicId] = {} end
     local prev = LEARNED_BANK[topicId][w]
     local newShare = tonumber(share) or (prev and prev.share) or nil
-    local changed = (prev == nil) or (prev.tier ~= t) or (tonumber(share) ~= nil and prev.share ~= tonumber(share))
+    local pNum = tonumber(pts) or 0
+    local prevPts = (prev and tonumber(prev.pts)) or 0
+    local bestPts = math.max(pNum, prevPts)
+    local changed = (prev == nil)
+        or (prev.tier ~= t)
+        or (tonumber(share) ~= nil and prev.share ~= tonumber(share))
+        or (bestPts > prevPts)
     LEARNED_BANK[topicId][w] = {
         tier      = t,
         share     = newShare,
+        pts       = bestPts > 0 and bestPts or nil,
         seen      = (prev and tonumber(prev.seen) or 0) + 1,
         updatedAt = os.time(),
     }
@@ -261,6 +268,30 @@ local function recordLearnedWord(topicId, word, tier, share)
         saveRejectedBank()
     end
     return changed, (prev == nil)
+end
+
+local function getBestVerifiedForTopic(topicId)
+    local map = (topicId and type(LEARNED_BANK[topicId]) == "table") and LEARNED_BANK[topicId] or nil
+    if not map then return {} end
+    local list = {}
+    for w, meta in pairs(map) do
+        if type(meta) == "table" and tonumber(meta.tier) and tonumber(meta.tier) >= 1 then
+            table.insert(list, {
+                word  = w,
+                tier  = tonumber(meta.tier),
+                pts   = tonumber(meta.pts) or 0,
+                share = tonumber(meta.share),
+            })
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.tier ~= b.tier then return a.tier > b.tier end
+        if a.pts ~= b.pts then return a.pts > b.pts end
+        local sa, sb = a.share or 999, b.share or 999
+        if sa ~= sb then return sa < sb end
+        return a.word < b.word
+    end)
+    return list
 end
 
 local function invokeGameReq(action, arg)
@@ -324,7 +355,7 @@ local function syncBookCatalog()
         for _, h in ipairs(hist.items) do
             if type(h) == "table" and type(h.a) == "string" and h.a ~= "" and tonumber(h.tier) and h.prompt then
                 local tid = resolveTopicId(h.prompt, nil)
-                if tid and recordLearnedWord(tid, h.a, h.tier, h.sh) then
+                if tid and recordLearnedWord(tid, h.a, h.tier, h.sh, h.p) then
                     hDirty = true
                     imported = imported + 1
                 end
@@ -392,40 +423,55 @@ local function fetchGeminiSuggestions(promptStr, topicId, targetTier)
 
     local tierNum = (targetTier == 0) and 5 or math.clamp(tonumber(targetTier) or 5, 1, 5)
     local tierDesc = {
-        [5] = "ระดับตำนาน (หายากสุดๆ <0.5% อยู่ท้ายๆ คลัง ห้ามตอบคำฮิต 40 อันดับแรกเด็ดขาด แต่ต้องเป็นคำจริงที่คนไทยรู้จักเมื่อได้ยิน ห้ามแต่งคำเอง)",
-        [4] = "ระดับแรร์ (หายาก 0.5-1.5% คนไทยรู้จักดีแต่ไม่ค่อยนึกถึงเป็น 20 คำแรก)",
-        [3] = "ระดับหายาก (1.5-4% คำคุ้นเคยที่ผ่านคลังเกมชัวร์ ไม่ซ้ำคำยอดฮิต)",
-        [2] = "ระดับไม่ธรรมดา (4-10% คำรู้จักทั่วไปที่ไม่ใช่คำอันดับ 1-5)",
+        [5] = "ระดับตำนาน (Legend <0.5%): คำไทยจริงที่มีในคลังเกมแน่นอน แต่เป็นคำที่ 'คนมองข้าม / ไม่ค่อยนึกถึง' ห้ามตอบคำฮิต 30 อันดับแรกเด็ดขาด! เน้นสิ่งของ/ชื่อ/คำเฉพาะที่คนไทยรู้จักดีเมื่อได้ยิน แต่ไม่ใช่อันแรกที่ผุดในหัว",
+        [4] = "ระดับแรร์ (Epic 0.5-1.5%): คำไทยจริงที่คนรู้จักดีแต่ไม่ค่อยนึกถึงเป็น 20 คำแรก ห้ามตอบคำยอดฮิต",
+        [3] = "ระดับหายาก (Rare 1.5-4%): คำคุ้นเคยระดับกลางที่ผ่านคลังเกมชัวร์ ไม่ซ้ำคำอันดับ 1-10",
+        [2] = "ระดับไม่ธรรมดา (4-10%): คำรู้จักทั่วไปที่ไม่ใช่คำอันดับ 1-5",
         [1] = "ระดับธรรมดา (คำยอดฮิตที่คนทั่วไปนึกถึงทันที)",
     }
 
-    -- Build smart avoid-list: ALL rejected words + ALL already-learned words for this topic so AI discovers BRAND-NEW words!
+    -- Build smart avoid-list:
+    -- 1. ALL rejected words + ALL already-learned words for this topic
+    -- 2. When targeting Legend (5) or Epic (4), AUTO-BAN all Common (Tier 1) & Uncommon (Tier 2) words from CURATED_BANK
+    --    so Gemini can NEVER waste slots on obvious answers like ครีมกันแดด / แว่นกันแดด!
     local avoidList = {}
     local avoidSeen = {}
-    local function addAvoid(w)
-        if w and w ~= "" and not avoidSeen[w] and #avoidList < 45 then
+    local function addAvoid(w, includeInPrompt)
+        if type(w) == "string" and w ~= "" and not avoidSeen[w] then
             avoidSeen[w] = true
-            table.insert(avoidList, w)
+            if includeInPrompt ~= false and #avoidList < 65 then
+                table.insert(avoidList, w)
+            end
         end
     end
     if topicId and type(REJECTED_WORDS[topicId]) == "table" then
-        for w in pairs(REJECTED_WORDS[topicId]) do addAvoid(w) end
+        for w in pairs(REJECTED_WORDS[topicId]) do addAvoid(w, true) end
     end
     if topicId and type(LEARNED_BANK[topicId]) == "table" then
-        for w in pairs(LEARNED_BANK[topicId]) do addAvoid(w) end
+        for w in pairs(LEARNED_BANK[topicId]) do addAvoid(w, true) end
     end
-    local avoidTxt = (#avoidList > 0) and ("\nห้ามตอบซ้ำคำเหล่านี้เด็ดขาด: " .. table.concat(avoidList, ", ")) or ""
+    if tierNum >= 4 and topicId and type(CURATED_BANK[topicId]) == "table" then
+        for _, badT in ipairs({ 1, 2 }) do
+            local arr = CURATED_BANK[topicId][badT]
+            if type(arr) == "table" then
+                for _, w in ipairs(arr) do addAvoid(w, true) end
+            end
+        end
+    end
+    local avoidTxt = (#avoidList > 0) and ("\nคำต้องห้าม (ห้ามตอบซ้ำเด็ดขาด): " .. table.concat(avoidList, ", ")) or ""
     local rec = topicId and TOPIC_BY_ID[topicId]
-    local poolNote = (rec and rec.total and rec.total > 0) and (" (คลังเกมมี " .. tostring(rec.total) .. " คำ)") or ""
+    local poolNote = (rec and rec.total and rec.total > 0) and (" (คลังเกมนี้มี " .. tostring(rec.total) .. " คำ)") or ""
 
-    -- Self-Adaptation: if recent guesses on this topic got 'missing', automatically guide AI toward standard in-dictionary Thai terms!
+    -- Self-Adaptation: if recent guesses on this topic got 'missing', guide AI toward standard shorter in-dictionary Thai terms!
     local misses = (topicId and TOPIC_MISS_STREAK[topicId]) or 0
     local adaptNote = (misses >= 3)
-        and "\n[ปรับโหมดแม่นยำ]: คำก่อนหน้าหลายคำไม่พบในคลังเกม รอบนี้เน้นคำไทยมาตรฐานสั้นๆ ที่มีในคลังแน่นอนแต่คนไม่ค่อยนึกถึงเป็น 20 คำแรก"
+        and "\n[ปรับโหมดแม่นยำ]: คำก่อนหน้าหลายคำไม่อยู่ในคลังเกม รอบนี้ใช้คำไทยมาตรฐานสั้นๆ ที่มีในคลังเกมชัวร์ แต่ยังเป็นคำที่คนมักมองข้าม"
         or ""
 
+    local sysInst = "คุณคือเซียนเกม Rarest Thai Word (คำไทยหายาก) ใน Roblox งานของคุณคือคิดคำตอบภาษาไทยที่ 'มีอยู่จริงในพจนานุกรม/ชีวิตจริง' แต่ 'คนทั่วไปไม่ค่อยนึกถึง (<0.5%)'\nกฎเหล็ก:\n1) ก่อนตอบ ให้ตัดคำยอดฮิต 25 อันดับแรกที่คนนึกถึงทันทีทิ้งทั้งหมด!\n2) ห้ามแต่งคำประหลาดเอง ต้องเป็นคำไทยจริงที่คนไทยได้ยินแล้วร้องอ๋อว่ามีจริง\n3) ตอบเฉพาะคำสั้นๆ 6-8 คำ คั่นด้วยจุลภาค , เท่านั้น ห้ามใส่เลขลำดับ ห้ามใส่คำอธิบาย\nตัวอย่างของจริงที่ได้ระดับตำนาน (0%-0.1%):\n- ของในครัว: ❌ กระทะ, หม้อ, มีด -> ✅ กระปุกเกลือ (0%)\n- วันเกิด: ❌ เป่าเค้ก, ปาร์ตี้ -> ✅ ทำบุญ (0%)\n- อารมณ์: ❌ โกรธ, เศร้า, ดีใจ -> ✅ สังเวช (0%)\n- ปลา: ❌ ปลาทู, แซลมอน -> ✅ ปลาแขยง (0.1%)\n- ของไปทะเล: ❌ ครีมกันแดด, แว่นกันแดด, รองเท้าแตะ, ห่วงยาง -> ✅ น้ำส้มสายชู, ถุงกันน้ำ, แป้งเย็น, เกลือแร่"
+
     local userPrompt = string.format(
-        "เกม Rarest Thai Word (คำไทยหายาก)%s\nตัวอย่างคำระดับตำนาน/แรร์จริงในเกมนี้: ฮีโร่ Marvel -> เดอะธิง, นักฟุตบอล -> นานี่, ภาษา -> เซบัวโน, ย่านกรุงเทพ -> คู้บอน, เมนูไข่ -> ไข่ย่าง, ของทอด -> มันม่วงทอด\nโจทย์: \"%s\"\nเป้าหมาย: %s%s\nขอคำตอบภาษาไทยตรงโจทย์ จำนวน 6 คำ (คำสั้นๆ คำเดี่ยว ไม่มีเลขลำดับ ไม่มีคำอธิบาย คั่นด้วยเครื่องหมายจุลภาค , เท่านั้น)%s",
+        "โจทย์%s: \"%s\"\nเป้าหมาย: %s%s%s\nตอบเฉพาะคำภาษาไทย 8 คำ (ห้ามคำยอดฮิต คั่นด้วย , เท่านั้น):",
         poolNote,
         tostring(promptStr),
         tierDesc[tierNum] or tierDesc[5],
@@ -436,6 +482,7 @@ local function fetchGeminiSuggestions(promptStr, topicId, targetTier)
     for _, model in ipairs({ "gemini-3.5-flash-lite", "gemini-2.5-flash-lite" }) do
         local bodyTbl = {
             model = model,
+            system_instruction = sysInst,
             input = userPrompt,
         }
         local okEnc, bodyJson = pcall(HttpService.JSONEncode, HttpService, bodyTbl)
@@ -493,21 +540,37 @@ local function getSuggestions(topicId, promptStr, targetTier)
     local rej = (topicId and REJECTED_WORDS[topicId]) or {}
     local learnedForTopic = (topicId and type(LEARNED_BANK[topicId]) == "table") and LEARNED_BANK[topicId] or {}
 
-    local function pushWord(word, tier, src, share)
+    local function pushWord(word, tier, src, share, pts, isBest)
         local w = tostring(word or ""):gsub("^%s+", ""):gsub("%s+$", "")
         if w == "" or seen[w] or rej[w] then return end
         -- If server ALREADY proved this word's real tier, NEVER mislabel it as a higher tier!
-        if src ~= "MAP" and type(learnedForTopic[w]) == "table" and tonumber(learnedForTopic[w].tier) then
+        if src ~= "MAP" and src ~= "BEST" and type(learnedForTopic[w]) == "table" and tonumber(learnedForTopic[w].tier) then
             local realT = tonumber(learnedForTopic[w].tier)
             if targetTier ~= 0 and realT ~= targetTier then
                 return
             end
-            tier = realT
-            src  = "MAP"
+            tier  = realT
+            src   = "MAP"
             share = learnedForTopic[w].share
+            pts   = learnedForTopic[w].pts
         end
         seen[w] = true
-        table.insert(out, { word = w, tier = tier, src = src, share = share })
+        table.insert(out, { word = w, tier = tier, src = src, share = share, pts = pts, best = isBest == true })
+    end
+
+    -- 0. [BEST] ALWAYS pin our highest-tier / highest-score previously verified word(s) at Slot #1!
+    local bestList = getBestVerifiedForTopic(topicId)
+    if #bestList > 0 then
+        local topTier = bestList[1].tier
+        local pinned = 0
+        for _, b in ipairs(bestList) do
+            if pinned == 0 or (b.tier == topTier and pinned < 2) then
+                pushWord(b.word, b.tier, "BEST", b.share, b.pts, true)
+                pinned = pinned + 1
+            else
+                break
+            end
+        end
     end
 
     local tierOrder = {}
@@ -520,18 +583,21 @@ local function getSuggestions(topicId, promptStr, targetTier)
         if t > 1 then table.insert(tierOrder, t - 1) end
     end
 
-    -- 1. [MAP] Server-Verified Learned Words matching exact targetTier FIRST!
+    -- 1. [MAP] Server-Verified Learned Words matching exact targetTier NEXT!
     for idx, wantT in ipairs(tierOrder) do
         local bucket = {}
         for w, meta in pairs(learnedForTopic) do
             if type(meta) == "table" and tonumber(meta.tier) == wantT then
-                table.insert(bucket, { w = w, share = tonumber(meta.share) or 99 })
+                table.insert(bucket, { w = w, pts = tonumber(meta.pts) or 0, share = tonumber(meta.share) or 99 })
             end
         end
-        table.sort(bucket, function(a, b) return a.share < b.share end)
+        table.sort(bucket, function(a, b)
+            if a.pts ~= b.pts then return a.pts > b.pts end
+            return a.share < b.share
+        end)
         for _, b in ipairs(bucket) do
             if targetTier == 0 or idx == 1 then
-                pushWord(b.w, wantT, "MAP", b.share < 99 and b.share or nil)
+                pushWord(b.w, wantT, "MAP", b.share < 99 and b.share or nil, b.pts > 0 and b.pts or nil, false)
             end
         end
     end
@@ -633,7 +699,7 @@ local Win = KoYoXUI.CreateWindow({
     GuiName   = "KoYoX_RarestThaiWord_UI",
     Title     = "RAREST WORD",
     Subtitle  = "VELVET EDITION",
-    Version   = "v1.4.0",
+    Version   = "v1.4.3",
     Badge     = "FAST AFK",
     BubbleTag = "WORD",
     Width     = 900,
@@ -679,8 +745,9 @@ local AFK = {
     roundLocked   = false,
     lastAnswer    = "",
     status        = CFG.AFKHarvester and "Auto-AFK 1v1 Ready (Finding Bot Table...)" or "Idle (Toggle ON to start AFK Legend Harvesting)",
-    sessHarvested = 0,
-    sessLegends   = 0,
+    sessHarvested  = 0,
+    sessFromOthers = 0,
+    sessLegends    = 0,
     sessEpics     = 0,
     sessRounds    = 0,
     sessMatches   = 0,
@@ -894,21 +961,35 @@ local function renderChipsInto(parent, items, maxCount, compact)
     for i = 1, limit do
         local it = items[i]
         local ti = TIER_INFO[it.tier] or TIER_INFO[4]
-        local srcTag = (it.src == "MAP") and "MAP" or ((it.src == "AI") and "AI" or ti.thai)
-        local miniPrefix = (it.src == "MAP") and "* " or ((it.src == "AI") and "+ " or "")
-        local labelTxt = compact and (miniPrefix .. it.word) or (it.word .. "  [" .. srcTag .. "]")
+        local isBest = (it.best == true) or (it.src == "BEST")
+        local ptsTag = (tonumber(it.pts) and tonumber(it.pts) > 0) and (" " .. tostring(it.pts) .. "p") or ""
+        local srcTag = isBest and ("★" .. ti.thai .. ptsTag) or ((it.src == "MAP") and ("★" .. ti.thai) or ((it.src == "AI") and "AI" or ti.thai))
+        local labelTxt
+        if compact then
+            if isBest then
+                labelTxt = "★ " .. it.word .. " [" .. ti.thai .. "]"
+            elseif it.src == "MAP" then
+                labelTxt = "★ " .. it.word
+            elseif it.src == "AI" then
+                labelTxt = "+ " .. it.word
+            else
+                labelTxt = it.word
+            end
+        else
+            labelTxt = it.word .. "  [" .. srcTag .. "]"
+        end
         local b = new("TextButton", {
             LayoutOrder = i,
             Text = labelTxt,
             Font = Bold,
-            TextSize = compact and 13 or 12,
-            TextColor3 = T.Text,
+            TextSize = compact and (isBest and 12 or 13) or 12,
+            TextColor3 = isBest and ti.col or T.Text,
             BackgroundColor3 = T.Card,
             AutoButtonColor = false,
             BorderSizePixel = 0,
             TextTruncate = Enum.TextTruncate.AtEnd,
             Parent = parent,
-        }, { corner(9), stroke(ti.col, 1.3, 0.25) })
+        }, { corner(9), stroke(ti.col, isBest and 2.0 or 1.3, isBest and 0.05 or 0.25) })
 
         -- Small colored tier dot / bar on the left
         new("Frame", {
@@ -928,10 +1009,23 @@ refreshAllSuggestions = function()
     local ti = TIER_INFO[CFG.TargetTier]
     local tierTxt = ti and (ti.name .. " (" .. ti.thai .. ")") or "All Tiers"
     if curPrompt ~= "" then
+        local bestList = getBestVerifiedForTopic(curTopicId)
+        local bestInfo = bestList[1]
+        local bestBanner = ""
+        if bestInfo then
+            local bti = TIER_INFO[bestInfo.tier] or TIER_INFO[3]
+            local bp = (bestInfo.pts and bestInfo.pts > 0) and (" " .. tostring(bestInfo.pts) .. "p") or ""
+            bestBanner = string.format("  |  BEST: ★ %s [%s%s]", bestInfo.word, bti.thai, bp)
+        end
         roundTitleLbl.Text = string.format("%s  |  %s", curRoundTxt, curPrompt)
-        roundSubLbl.Text   = string.format("Tier: %s  |  Found: %d words  |  AI: %s", tierTxt, #items, aiBusy and "Thinking..." or (CFG.UseGeminiAI and "Ready" or "Off"))
+        roundSubLbl.Text   = string.format("Tier: %s  |  Found: %d%s", tierTxt, #items, bestBanner)
         local afkTag = CFG.AFKHarvester and string.format("[AFK +%d] ", AFK.sessHarvested) or ""
-        miniTitleLbl.Text  = string.format("%s%s | %s", afkTag, curCat ~= "" and curCat or "Topic", curPrompt)
+        if bestInfo then
+            local bti = TIER_INFO[bestInfo.tier] or TIER_INFO[3]
+            miniTitleLbl.Text = string.format("%s★ %s [%s] | %s", afkTag, bestInfo.word, bti.thai, curPrompt)
+        else
+            miniTitleLbl.Text = string.format("%s%s | %s", afkTag, curCat ~= "" and curCat or "Topic", curPrompt)
+        end
     else
         roundTitleLbl.Text = "Current Topic: Ready (Waiting for Round)"
         local learnedCnt = countLearnedWords()
@@ -1552,45 +1646,95 @@ local function claimAllMapRewards()
     return claimed
 end
 
-local function sitAtTable(wantBot)
+local function isTableInProgress(tbl)
+    local tp = tbl and tbl:FindFirstChild("TagPart")
+    local tag = tp and tp:FindFirstChild("Tag")
+    local fr = tag and tag:FindFirstChild("Frame")
+    local st = fr and fr:FindFirstChild("State")
+    if st and st:IsA("TextLabel") then
+        local txt = tostring(st.Text or "")
+        if string.find(txt, "กำลังเล่น", 1, true) ~= nil then
+            return true
+        end
+    end
+    return false
+end
+
+local function sitAtTable(modeArg)
     local ch = LP.Character
     local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
     local tables = WS:FindFirstChild("Tables")
     if not hrp or not tables then return false, "Tables not found" end
-    local bestSeat, bestD = nil, math.huge
+
+    local mode = (modeArg == true and "bot") or (modeArg == false and "any") or tostring(modeArg or "any")
+    local bestSeat, bestScore = nil, -math.huge
+
     for _, tbl in ipairs(tables:GetChildren()) do
-        local modeAttr = tostring(tbl:GetAttribute("Mode") or tbl:GetAttribute("Kind") or ""):lower()
-        local isBot = (modeAttr == "bot") or (string.find(string.lower(tbl.Name), "bot", 1, true) ~= nil)
-        if (not wantBot) or isBot then
-            -- For strict 1v1 Bot tables, ensure NO other real player is already seated at this table!
-            local hasOtherPlayer = false
+        if not isTableInProgress(tbl) then
+            local modeAttr = tostring(tbl:GetAttribute("Mode") or tbl:GetAttribute("Kind") or ""):lower()
+            local seatCap  = tonumber(tbl:GetAttribute("SeatCount")) or 0
+            local isBot    = (modeAttr == "bot") or (string.find(string.lower(tbl.Name), "bot", 1, true) ~= nil)
+            local isParty  = (modeAttr == "party") or (seatCap >= 3)
+
+            local otherHumans = 0
+            local totalOcc = 0
             local openSeats = {}
             for _, d in ipairs(tbl:GetDescendants()) do
                 if d:IsA("Seat") or d:IsA("VehicleSeat") then
                     if d.Occupant == nil then
                         table.insert(openSeats, d)
-                    elseif wantBot then
+                    else
+                        totalOcc = totalOcc + 1
                         local occChar = d.Occupant.Parent
                         local occPlr = occChar and Players:GetPlayerFromCharacter(occChar)
                         if occPlr and occPlr ~= LP then
-                            hasOtherPlayer = true
+                            otherHumans = otherHumans + 1
                         end
                     end
                 end
             end
-            if not hasOtherPlayer then
-                for _, d in ipairs(openSeats) do
-                    local dist = (d.Position - hrp.Position).Magnitude
-                    if dist < bestD then bestD = dist; bestSeat = d end
+
+            if #openSeats > 0 then
+                local seat = openSeats[1]
+                local dist = (seat.Position - hrp.Position).Magnitude
+                local score = nil
+
+                if mode == "bot" then
+                    if isBot and otherHumans == 0 then
+                        score = 10000 - dist
+                    end
+                elseif mode == "party_fill" then
+                    -- Prefer LARGEST open Party table (P6 -> P5 -> Q4 -> R3) so FillBots harvests 5-6 words/round!
+                    if isParty and not isBot then
+                        local emptyBonus = (totalOcc == 0) and 200 or (otherHumans * 150)
+                        score = (seatCap * 1000) + emptyBonus - (dist * 0.1)
+                    end
+                elseif mode == "public_crowd" then
+                    -- Prefer tables with REAL human players already waiting (most humans + largest table first!)
+                    if (not isBot) and otherHumans >= 1 then
+                        score = (otherHumans * 2000) + (seatCap * 400) - (dist * 0.1)
+                    end
+                else
+                    score = 10000 - dist
+                end
+
+                if score and score > bestScore then
+                    bestScore = score
+                    bestSeat = seat
                 end
             end
         end
     end
+
     if bestSeat then
         hrp.CFrame = bestSeat.CFrame + Vector3.new(0, 2.5, 0)
-        return true, "Warped to open seat (" .. bestSeat.Parent.Name .. ")!"
+        return true, "Warped to seat (" .. bestSeat.Parent.Name .. ")!"
     end
-    return false, wantBot and "All Bot 1v1 tables busy right now" or "No open table seat found"
+    if mode == "public_crowd" then
+        -- Fallback to largest Party table + FillBots so we never sit idle!
+        return sitAtTable("party_fill")
+    end
+    return false, (mode == "bot") and "All Bot 1v1 tables busy right now" or "No open table seat found"
 end
 
 TabAuto:Section("AFK BOT-TABLE LEGEND HARVESTER  (AUTO-SAVED 1V1 LOOP)")
@@ -1624,8 +1768,9 @@ TabAuto:Dropdown("AFK Answer Strategy", {
 end)
 
 TabAuto:Dropdown("AFK Table Mode", {
-    { value = "bot",        label = "Solo Bot Table (B1-B5)      - Fastest & 100% Private" },
-    { value = "party_fill", label = "Party Table + Auto FillBots - Up to 5 Reveals/Round!" },
+    { value = "bot",          label = "Solo Bot 1v1 (B1-B6)         - Private (2 words/round)" },
+    { value = "party_fill",   label = "Turbo 6P Party + FillBots    - 3x Faster (5-6 words/round!)" },
+    { value = "public_crowd", label = "Busy Human Tables (3P-6P)    - Harvest Real Players' Words!" },
 }, CFG.AFKTableMode, function(v)
     CFG.AFKTableMode = tostring(v)
     saveConfig()
@@ -1815,15 +1960,19 @@ if MsgRemote and MsgRemote:IsA("RemoteEvent") then
         elseif kind == "reveal" and (CFG.AutoHarvest or CFG.AFKHarvester) then
             local revPrompt = tostring(payload.prompt or curPrompt or "")
             local revTopicId = resolveTopicId(revPrompt, payload.id or curTopicId)
+            local myKey = "u" .. tostring(LP.UserId)
             if revTopicId and type(payload.items) == "table" then
-                local changedAny, newWords, legAdd, epiAdd = false, 0, 0, 0
+                local changedAny, newWords, fromOthers, legAdd, epiAdd = false, 0, 0, 0, 0
                 for _, item in ipairs(payload.items) do
-                    if type(item) == "table" and type(item.text) == "string" and item.text ~= "" and tonumber(item.tier) then
-                        local t = tonumber(item.tier)
-                        local changed, isBrandNew = recordLearnedWord(revTopicId, item.text, t, item.share)
+                    local t = type(item) == "table" and tonumber(item.tier) or 0
+                    if type(item) == "table" and type(item.text) == "string" and item.text ~= "" and t >= 1 and t <= 5 then
+                        local changed, isBrandNew = recordLearnedWord(revTopicId, item.text, t, item.share, item.points)
                         if changed then changedAny = true end
                         if isBrandNew then
                             newWords = newWords + 1
+                            if tostring(item.key or "") ~= myKey then
+                                fromOthers = fromOthers + 1
+                            end
                             if t == 5 then legAdd = legAdd + 1
                             elseif t == 4 then epiAdd = epiAdd + 1 end
                         end
@@ -1838,13 +1987,15 @@ if MsgRemote and MsgRemote:IsA("RemoteEvent") then
                     refreshAllSuggestions()
                 end
                 if newWords > 0 then
-                    AFK.sessHarvested = AFK.sessHarvested + newWords
-                    AFK.sessLegends   = AFK.sessLegends + legAdd
-                    AFK.sessEpics     = AFK.sessEpics + epiAdd
+                    AFK.sessHarvested  = AFK.sessHarvested + newWords
+                    AFK.sessFromOthers = AFK.sessFromOthers + fromOthers
+                    AFK.sessLegends    = AFK.sessLegends + legAdd
+                    AFK.sessEpics      = AFK.sessEpics + epiAdd
                     updateAfkCard()
                     if not Win.IsStealthHidden() then
-                        local legNote = (legAdd > 0) and (" (+" .. legAdd .. " LEGEND!)") or ""
-                        Win.Notify("Word Bank Updated", "+" .. tostring(newWords) .. " verified words" .. legNote, legAdd > 0 and TIER_INFO[5].col or T.Mint)
+                        local otherNote = (fromOthers > 0) and (" [+" .. fromOthers .. " from others]") or ""
+                        local legNote   = (legAdd > 0) and (" (+" .. legAdd .. " LEGEND!)") or ""
+                        Win.Notify("Word Bank Updated", "+" .. tostring(newWords) .. " verified" .. otherNote .. legNote, legAdd > 0 and TIER_INFO[5].col or T.Mint)
                     end
                 end
             end
@@ -1924,11 +2075,17 @@ task.spawn(function()
 
             if not actuallySeated and (now - AFK.lastJoinTry) >= 2.6 then
                 AFK.lastJoinTry = now
-                if CFG.AFKTableMode == "party_fill" then
-                    AFK.status = "Finding Party table for Bot fill..."
+                if CFG.AFKTableMode == "party_fill" or CFG.AFKTableMode == "public_crowd" then
+                    AFK.status = (CFG.AFKTableMode == "public_crowd")
+                        and "Finding busy Human table (3P-6P) to harvest real words..."
+                        or "Finding 6-Seat Party table for Turbo Bot fill..."
                     updateAfkCard()
-                    local okS = sitAtTable(false)
-                    if not okS then
+                    local okS, sMsg = sitAtTable(CFG.AFKTableMode)
+                    if okS then
+                        AFK.seatedAt = now
+                        AFK.status = sMsg
+                        updateAfkCard()
+                    else
                         invokeGameReq("quickPlay", { cat = "bot" })
                     end
                 else
@@ -1974,7 +2131,7 @@ task.spawn(function()
                     if hum then pcall(function() hum.Sit = false; hum.Jump = true end) end
                     AFK.seated = false
                     AFK.seatedAt = 0
-                elseif CFG.AFKTableMode == "party_fill" and (now - AFK.lastFillTry) >= 3.5 then
+                elseif (CFG.AFKTableMode == "party_fill" or CFG.AFKTableMode == "public_crowd") and (now - AFK.lastFillTry) >= 2.2 then
                     AFK.lastFillTry = now
                     invokeGameReq("fillBots")
                 end

@@ -1,7 +1,7 @@
 # KoYoX Hub (v4.0 Pure-Stream)
 
 Ultra-lightweight Roblox Script Launcher & Tactical ESP Universal.
-Zero disk bloat — streams ONLY the script you run directly in RAM!
+Zero disk bloat โ€” streams ONLY the script you run directly in RAM!
 
 ## Quick Launcher (~0.5s Boot)
 
@@ -15,7 +15,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/Kyzxcv/KoYoX-Hub/main
 loadstring(game:HttpGet("https://raw.githubusercontent.com/Kyzxcv/KoYoX-Hub/main/run/ESP.lua"))()
 ```
 
-## Standalone Per-Game Loadstrings ($ver — 22 Maps)
+## Standalone Per-Game Loadstrings ($ver โ€” 26 Maps)
 
 | Game | Direct 1-Line Loadstring |
 | --- | --- |
@@ -41,3 +41,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/Kyzxcv/KoYoX-Hub/main
 | `PrisonLife` | `loadstring(game:HttpGet("https://raw.githubusercontent.com/Kyzxcv/KoYoX-Hub/main/run/PrisonLife.lua"))()` |
 | `BladeBall` | `loadstring(game:HttpGet("https://raw.githubusercontent.com/Kyzxcv/KoYoX-Hub/main/run/BladeBall.lua"))()` |
 | `NightsInTheForest` | `loadstring(game:HttpGet("https://raw.githubusercontent.com/Kyzxcv/KoYoX-Hub/main/run/NightsInTheForest.lua"))()` |
+| `IllegalSoccer` | `loadstring(game:HttpGet("https://raw.githubusercontent.com/Kyzxcv/KoYoX-Hub/main/run/IllegalSoccer.lua"))()` |
+| `AnimePixelLegends` | `loadstring(game:HttpGet("https://raw.githubusercontent.com/Kyzxcv/KoYoX-Hub/main/run/AnimePixelLegends.lua"))()` |
+| `Suwana` | `loadstring(game:HttpGet("https://raw.githubusercontent.com/Kyzxcv/KoYoX-Hub/main/run/Suwana.lua"))()` |
+| `RedKnifeDuel` | `loadstring(game:HttpGet("https://raw.githubusercontent.com/Kyzxcv/KoYoX-Hub/main/run/RedKnifeDuel.lua"))()` |

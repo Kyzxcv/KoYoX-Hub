@@ -1,7 +1,9 @@
 --====================================================================
---  KOYOX HUB v6.1 | Kuromi Velvet Edition
+--  KOYOX HUB v8.0 | Kuromi Velvet Pro Launcher Edition
 --  Run in any game: loadfile("KoYoX/Hub.lua")()
 --  Powered by KoYoX/KoYoX_UI.lua (Cozy Dark-Purple Pastel Engine)
+--  NEW v8.0: Hero Spotlight, Category Pills, Star Favorites, Per-Card
+--            Copy Loadstring / Stop, Quick ESP/Hop/AFK Strip, Server Hop!
 --  Hotkeys: [RightShift] Minimize to Bubble | [End] Silent Stealth Hide
 --====================================================================
 
@@ -11,10 +13,42 @@ local HttpService = game:GetService("HttpService")
 local TeleportService = game:GetService("TeleportService")
 local Stats = game:GetService("Stats")
 local UserInputService = game:GetService("UserInputService")
+local VirtualUser = game:GetService("VirtualUser")
 
 local LP = Players.LocalPlayer or Players.PlayerAdded:Wait()
 local env = (getgenv and getgenv()) or _G
 local START_TIME = os.clock()
+
+-- Persistent Hub Config (Favorites, Anti-AFK, Auto-Launch)
+local HUB_CFG_FILE = "KoYoX/hub_cfg.json"
+local HUB_CFG = {
+	Favs = {},
+	AntiAFK = true,
+	AutoLaunch = false,
+	FPSCap = 0,
+}
+if isfile and readfile and isfile(HUB_CFG_FILE) then
+	local okR, raw = pcall(readfile, HUB_CFG_FILE)
+	if okR and type(raw) == "string" and raw ~= "" then
+		local okD, dec = pcall(HttpService.JSONDecode, HttpService, raw)
+		if okD and type(dec) == "table" then
+			if type(dec.Favs) == "table" then HUB_CFG.Favs = dec.Favs end
+			if type(dec.AntiAFK) == "boolean" then HUB_CFG.AntiAFK = dec.AntiAFK end
+			if type(dec.AutoLaunch) == "boolean" then HUB_CFG.AutoLaunch = dec.AutoLaunch end
+			if type(dec.FPSCap) == "number" then HUB_CFG.FPSCap = dec.FPSCap end
+		end
+	end
+end
+local function saveHubCfg()
+	if not writefile then return end
+	if makefolder and (not isfolder or not isfolder("KoYoX")) then pcall(makefolder, "KoYoX") end
+	local okE, enc = pcall(HttpService.JSONEncode, HttpService, HUB_CFG)
+	if okE and type(enc) == "string" then pcall(writefile, HUB_CFG_FILE, enc) end
+end
+if HUB_CFG.FPSCap and HUB_CFG.FPSCap >= 30 then
+	local capFn = (env and env.setfpscap) or setfpscap
+	if type(capFn) == "function" then pcall(capFn, HUB_CFG.FPSCap) end
+end
 
 -- Clean up previous Hub instance on re-execute
 if env and type(env.__KOYOX_HUB_SHUTDOWN) == "function" then
@@ -64,7 +98,7 @@ if not KoYoXUI then
 end
 
 -- ====================================================================
--- Supported Games Registry (22 Maps Ready)
+-- Supported Games Registry (26 Maps Ready)
 -- ====================================================================
 local GAMES = {
 	{
@@ -331,6 +365,54 @@ local GAMES = {
 		shutdownKey = "__KOYOX_99NIGHTS_SHUTDOWN",
 		accent = Color3.fromRGB(162, 236, 174),
 	},
+	{
+		id = "IllegalSoccer",
+		name = "Illegal Soccer",
+		subtitle = "Curve Shot  |  Auto-Dodge  |  Unlimited Stamina  |  Ball Arc ESP",
+		loaders = { "KoYoX/IllegalSoccer/loader.lua", "IllegalSoccer/loader.lua" },
+		thumbPlaceId = 126987974021910,
+		placeIds = { [126987974021910] = true },
+		gameIds = { [10155360168] = true },
+		keywords = { "illegal soccer" },
+		shutdownKey = "__KOYOX_IS_SHUTDOWN",
+		accent = Color3.fromRGB(134, 240, 196),
+	},
+	{
+		id = "AnimePixelLegends",
+		name = "Anime Pixel Legends",
+		subtitle = "Tactical Counter-Team AI  |  Gear Tree  |  Boss Rush  |  50x Summon",
+		loaders = { "KoYoX/AnimePixelLegends/loader.lua", "AnimePixelLegends/loader.lua" },
+		thumbPlaceId = 127888232241302,
+		placeIds = { [127888232241302] = true },
+		gameIds = { [10774764208] = true },
+		keywords = { "anime pixel" },
+		shutdownKey = "__KOYOX_APL_SHUTDOWN",
+		accent = Color3.fromRGB(255, 204, 112),
+	},
+	{
+		id = "Suwana",
+		name = "Suwana Hub",
+		subtitle = "Auto Farm  |  Fish Zone  |  FOV  |  KoYoX Branded",
+		loaders = { "KoYoX/Suwana/loader.lua", "Suwana/loader.lua" },
+		thumbPlaceId = 0,
+		placeIds = {},
+		gameIds = {},
+		keywords = { "suwana", "สุวรรณ" },
+		shutdownKey = "__NOVA_SUWANA_STOP",
+		accent = Color3.fromRGB(130, 224, 255),
+	},
+	{
+		id = "RedKnifeDuel",
+		name = "ดวลมีดสีแดง (Red Knife Duel)",
+		subtitle = "Combat & PvP Tools  |  KoYoX Launcher",
+		loaders = { "KoYoX/RedKnifeDuel/loader.lua", "RedKnifeDuel/loader.lua" },
+		thumbPlaceId = 0,
+		placeIds = {},
+		gameIds = {},
+		keywords = { "ดวลมีด", "knife duel", "red knife" },
+		shutdownKey = "__KOYOX_REDKNIFE_SHUTDOWN",
+		accent = Color3.fromRGB(255, 118, 142),
+	},
 }
 
 local currentGameName = "Place " .. tostring(game.PlaceId)
@@ -441,20 +523,55 @@ local function runFileAsync(paths, label, onErr, onStatus)
 	return true
 end
 
--- Sort so matched game appears first!
+local function getGameCategory(id)
+	local m = {
+		RarestThaiWord = "thai", AmuletStreet = "thai", KontaiNative = "thai",
+		MahanakhonRacing = "thai", RiverHunter = "thai", ISailueatarchiwa = "thai",
+		Suwana = "thai", RedKnifeDuel = "thai",
+		StandupRight = "anime", StandingUpright = "anime", BizarreStandForge = "anime",
+		ShinobiOrigins = "anime", BladeBall = "anime", AnimePixelLegends = "anime",
+		NightsInTheForest = "action", MurderMystery2 = "action", PrisonLife = "action",
+		SniperArena = "action", UrbanReload = "action", SpinAndHide = "action", IllegalSoccer = "action",
+		PrimalEvolved = "sim", BuildABoat = "sim", Fisch = "sim",
+		Brookhaven = "sim", EightBallDuels = "sim",
+	}
+	return m[id] or "sim"
+end
+
+local function copyToClipboard(text)
+	local clip = (env and (env.setclipboard or env.toclipboard)) or setclipboard or toclipboard
+	if type(clip) == "function" then
+		local ok = pcall(clip, tostring(text))
+		return ok
+	end
+	return false
+end
+
+local function makeLoadstringForId(id)
+	local url = (id == "ESP") and (CLOUD_RAW .. "run/ESP.lua")
+		or (id == "HUB") and (CLOUD_RAW .. "Load.lua")
+		or (CLOUD_RAW .. "run/" .. tostring(id) .. ".lua")
+	return string.format('loadstring(game:HttpGet("%s"))()', url)
+end
+
+-- Sort so matched game -> Favorites -> Alphabetical!
 local sortedGames = {}
 local anyMatched = false
+local matchedGame = nil
 for _, g in ipairs(GAMES) do
+	g.cat = getGameCategory(g.id)
 	local m = isGameMatched(g)
 	if m then
 		anyMatched = true
+		if not matchedGame then matchedGame = g end
 	end
 	table.insert(sortedGames, { g = g, matched = m })
 end
 table.sort(sortedGames, function(a, b)
-	if a.matched ~= b.matched then
-		return a.matched
-	end
+	if a.matched ~= b.matched then return a.matched end
+	local fa = HUB_CFG.Favs[a.g.id] == true
+	local fb = HUB_CFG.Favs[b.g.id] == true
+	if fa ~= fb then return fa end
 	return a.g.name < b.g.name
 end)
 
@@ -464,23 +581,132 @@ end)
 local Win = KoYoXUI.CreateWindow({
 	GuiName = "KoYoX_VisualHub_UI",
 	Title = "KOYOX HUB",
-	Subtitle = "VELVET EDITION",
-	Version = "v7.0",
-	Badge = bridgeOnline and "BRIDGE" or "STREAM",
+	Subtitle = "PRO EDITION",
+	Version = "v8.1",
+	Badge = bridgeOnline and "BRIDGE" or "PRO",
 	BubbleTag = "HUB",
 	Width = 980,
-	Height = 612,
+	Height = 620,
 	Splash = true,
 })
 if env then
 	env.__KOYOX_HUB_SHUTDOWN = Win.Destroy
 end
 
+-- Built-in Lightweight Anti-AFK Shield
+local afkConn = LP.Idled:Connect(function()
+	if HUB_CFG.AntiAFK then
+		pcall(function()
+			VirtualUser:CaptureController()
+			VirtualUser:ClickButton2(Vector2.new())
+		end)
+	end
+end)
+Win.OnDestroy(function()
+	if afkConn then pcall(function() afkConn:Disconnect() end) end
+end)
+
 local T = Win.Theme
 local new, corner, stroke, tween, mkLabel, drawIcon =
 	KoYoXUI.New, KoYoXUI.Corner, KoYoXUI.Stroke, KoYoXUI.Tween, KoYoXUI.Label, KoYoXUI.DrawIcon
 local Bold, Medium, Regular, Black =
 	Enum.Font.GothamBold, Enum.Font.GothamMedium, Enum.Font.Gotham, Enum.Font.GothamBlack
+
+-- Smart Cross-Game Warp + Auto-Run on Arrival (via queue_on_teleport!)
+local warpingGame = nil
+local tpFailConn = TeleportService.TeleportInitFailed:Connect(function(plr, res, errMsg)
+	if plr ~= LP or not warpingGame then return end
+	local g = warpingGame
+	warpingGame = nil
+	local gameUrl = string.format("https://www.roblox.com/games/%d", g.thumbPlaceId)
+	copyToClipboard(gameUrl)
+	Win.Notify(
+		"Warp Blocked by Server",
+		"Copied game link (" .. tostring(res.Name) .. "): paste in browser to join " .. g.name,
+		T.Yellow
+	)
+end)
+Win.OnDestroy(function()
+	if tpFailConn then pcall(function() tpFailConn:Disconnect() end) end
+end)
+
+local function warpToGame(g)
+	if not g or not g.thumbPlaceId then return end
+	warpingGame = g
+	-- Queue automatic script launch upon arrival if executor supports queue_on_teleport!
+	local qFn = (env and (env.queue_on_teleport or env.queueonteleport or (env.syn and env.syn.queue_on_teleport)))
+		or queue_on_teleport or queueonteleport
+	local queued = false
+	if type(qFn) == "function" then
+		local runUrl = CLOUD_RAW .. "run/" .. tostring(g.id) .. ".lua"
+		local localPath = "KoYoX/" .. tostring(g.id) .. "/loader.lua"
+		local autoCode = string.format([[
+if not game:IsLoaded() then game.Loaded:Wait() end
+task.wait(1.5)
+if isfile and loadfile and isfile(%q) then
+	local fn = loadfile(%q)
+	if fn then task.spawn(function() pcall(fn) end) return end
+end
+loadstring(game:HttpGet(%q))()
+]], localPath, localPath, runUrl)
+		queued = pcall(qFn, autoCode)
+	end
+	Win.Notify(
+		"Warping to " .. g.name,
+		queued and "Teleporting + Script will Auto-Run when you arrive!" or "Teleporting to " .. g.name .. "...",
+		T.Mint
+	)
+	task.spawn(function()
+		local ok, err = pcall(function()
+			TeleportService:Teleport(g.thumbPlaceId, LP)
+		end)
+		if not ok then
+			warpingGame = nil
+			copyToClipboard(string.format("https://www.roblox.com/games/%d", g.thumbPlaceId))
+			Win.Notify("Warp Error", "Copied game link instead (" .. tostring(err):sub(1, 50) .. ")", T.Yellow)
+		end
+	end)
+end
+
+-- Smart Server Hop Helper (Low-Player Public Server via Roblox Games API)
+local hoppingNow = false
+local function doServerHop(preferActive)
+	if hoppingNow then return end
+	hoppingNow = true
+	Win.Notify("Server Hop", "Searching for open server...", T.Accent)
+	task.spawn(function()
+		local order = preferActive and "Desc" or "Asc"
+		local url = string.format(
+			"https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=%s&limit=100",
+			game.PlaceId, order
+		)
+		local okH, body = httpGetStream(url)
+		local picked = nil
+		if okH then
+			local okD, dec = pcall(HttpService.JSONDecode, HttpService, body)
+			if okD and type(dec) == "table" and type(dec.data) == "table" then
+				for _, sv in ipairs(dec.data) do
+					if type(sv) == "table" and type(sv.id) == "string" and sv.id ~= game.JobId then
+						local playing = tonumber(sv.playing) or 0
+						local maxP = tonumber(sv.maxPlayers) or 0
+						if maxP > 0 and playing < maxP and playing >= 1 then
+							picked = sv.id
+							break
+						end
+					end
+				end
+			end
+		end
+		hoppingNow = false
+		if picked then
+			Win.Notify("Server Hop", "Joining fresh server...", T.Mint)
+			pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, picked, LP) end)
+		else
+			Win.Notify("Server Hop", "No alternate server found — rejoining place...", T.Yellow)
+			pcall(function() TeleportService:Teleport(game.PlaceId, LP) end)
+		end
+	end)
+end
 
 -- Create 4 Tabs
 local TabGames = Win:AddTab("Games", "Select your map or inspect live session")
@@ -593,24 +819,249 @@ mkLabel(
 	19,
 	T.Text,
 	Black,
-	{ Position = UDim2.fromOffset(78, 8), Size = UDim2.new(1, -200, 0, 24), TextTruncate = Enum.TextTruncate.AtEnd }
+	{ Position = UDim2.fromOffset(78, 8), Size = UDim2.new(1, -280, 0, 24), TextTruncate = Enum.TextTruncate.AtEnd }
 )
 drawIcon("sun", WelcomeRow, 15, T.Yellow, UDim2.fromOffset(78, 38))
 local TimeLbl = mkLabel(WelcomeRow, "--:--:--  |  Map: " .. currentGameName, 12, T.Sub, Medium, {
 	Position = UDim2.fromOffset(98, 37),
-	Size = UDim2.new(1, -214, 0, 18),
+	Size = UDim2.new(1, -296, 0, 18),
 	TextTruncate = Enum.TextTruncate.AtEnd,
 })
-local PingTopLbl = mkLabel(WelcomeRow, "-- ms", 13, T.Mint, Bold, {
+
+-- Quick Action Pills (ESP | Hop | AFK) + Ping right on Welcome Banner!
+local QuickBar = new("Frame", {
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -4, 0, 36),
-	Size = UDim2.fromOffset(110, 18),
+	Position = UDim2.new(1, 0, 0, 6),
+	Size = UDim2.fromOffset(196, 26),
+	BackgroundTransparency = 1,
+	Parent = WelcomeRow,
+}, {
+	new("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		HorizontalAlignment = Enum.HorizontalAlignment.Right,
+		Padding = UDim.new(0, 6),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}),
+})
+
+local function makeQuickPill(order, text, col, w)
+	local p = new("TextButton", {
+		LayoutOrder = order,
+		Size = UDim2.fromOffset(w or 58, 24),
+		BackgroundColor3 = T.Card,
+		BorderSizePixel = 0,
+		Font = Bold,
+		TextSize = 10,
+		TextColor3 = col,
+		Text = text,
+		AutoButtonColor = false,
+		Parent = QuickBar,
+	}, { corner(8), stroke(col, 1, 0.50) })
+	return p
+end
+
+local quickEspBtn = makeQuickPill(1, isScriptRunning("__KOYOX_ESP_SHUTDOWN") and "ESP ON" or "ESP", T.Mint, 62)
+local quickHopBtn = makeQuickPill(2, "HOP", T.Accent2, 52)
+local quickAfkBtn = makeQuickPill(3, HUB_CFG.AntiAFK and "AFK ON" or "AFK", HUB_CFG.AntiAFK and T.Yellow or T.Dim, 64)
+
+local function syncQuickPills()
+	local espOn = isScriptRunning("__KOYOX_ESP_SHUTDOWN")
+	quickEspBtn.Text = espOn and "ESP ON" or "ESP"
+	quickEspBtn.BackgroundColor3 = espOn and T.Mint or T.Card
+	quickEspBtn.TextColor3 = espOn and T.Card or T.Mint
+	quickAfkBtn.Text = HUB_CFG.AntiAFK and "AFK ON" or "AFK OFF"
+	quickAfkBtn.BackgroundColor3 = HUB_CFG.AntiAFK and T.Card or T.Dark
+	quickAfkBtn.TextColor3 = HUB_CFG.AntiAFK and T.Yellow or T.Dim
+end
+syncQuickPills()
+
+local function toggleESPNow()
+	if isScriptRunning("__KOYOX_ESP_SHUTDOWN") then
+		pcall(env.__KOYOX_ESP_SHUTDOWN)
+		env.__KOYOX_ESP_SHUTDOWN = nil
+		syncQuickPills()
+		Win.Notify("ESP Universal", "Unloaded cleanly", T.Sub)
+	else
+		task.spawn(function()
+			local ok = runFileAsync(
+				{ "KoYoX/Extras/ESP_Universal.lua", "Extras/ESP_Universal.lua" },
+				"ESP Universal",
+				function(e) Win.Notify("ESP Error", e, T.Rose) end,
+				function(st) quickEspBtn.Text = st end
+			)
+			task.wait(0.25)
+			syncQuickPills()
+			if ok then
+				Win.Notify("ESP Universal", "Started! Press [End] to hide silently", T.Mint)
+			end
+		end)
+	end
+end
+quickEspBtn.MouseButton1Click:Connect(function() Win.Ripple(quickEspBtn); toggleESPNow() end)
+quickHopBtn.MouseButton1Click:Connect(function() Win.Ripple(quickHopBtn); doServerHop(false) end)
+quickAfkBtn.MouseButton1Click:Connect(function()
+	Win.Ripple(quickAfkBtn)
+	HUB_CFG.AntiAFK = not HUB_CFG.AntiAFK
+	saveHubCfg()
+	syncQuickPills()
+	Win.Notify("Anti-AFK", HUB_CFG.AntiAFK and "Anti-AFK Shield ON" or "Anti-AFK Shield OFF", HUB_CFG.AntiAFK and T.Mint or T.Sub)
+end)
+
+local PingTopLbl = mkLabel(WelcomeRow, "-- ms", 12, T.Mint, Bold, {
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -2, 0, 38),
+	Size = UDim2.fromOffset(120, 18),
 	TextXAlignment = Enum.TextXAlignment.Right,
 })
 
+-- HERO SPOTLIGHT CARD (Instant 1-Click Play for Detected Map, or Universal Tactical Card!)
+local HeroCard = new("Frame", {
+	LayoutOrder = 2,
+	Size = UDim2.new(1, 0, 0, matchedGame and 106 or 78),
+	BackgroundColor3 = T.Card,
+	BorderSizePixel = 0,
+	ClipsDescendants = true,
+	Parent = MainScroll,
+}, { corner(15) })
+local HeroStroke = stroke(matchedGame and T.Accent2 or T.Accent, 1.8, 0.18)
+HeroStroke.Parent = HeroCard
+
+if matchedGame then
+	new("ImageLabel", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Crop,
+		Image = string.format("rbxthumb://type=GameThumbnail&id=%d&w=768&h=432", matchedGame.thumbPlaceId),
+		ImageTransparency = 0.42,
+		Parent = HeroCard,
+	})
+	local hShade = new("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = T.Card,
+		BackgroundTransparency = 0.08,
+		BorderSizePixel = 0,
+		Parent = HeroCard,
+	}, {
+		new("UIGradient", {
+			Rotation = 0,
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.04),
+				NumberSequenceKeypoint.new(0.58, 0.25),
+				NumberSequenceKeypoint.new(1, 0.65),
+			}),
+		}),
+	})
+	new("TextLabel", {
+		Position = UDim2.fromOffset(14, 12),
+		Size = UDim2.fromOffset(146, 20),
+		BackgroundColor3 = T.Accent2,
+		BackgroundTransparency = 0.08,
+		Font = Black,
+		TextSize = 9,
+		TextColor3 = T.Card,
+		Text = "DETECTED IN YOUR SERVER",
+		Parent = HeroCard,
+	}, { corner(10) })
+	mkLabel(HeroCard, matchedGame.name, 19, T.Text, Black, {
+		Position = UDim2.fromOffset(14, 38),
+		Size = UDim2.new(1, -240, 0, 24),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	mkLabel(HeroCard, matchedGame.subtitle, 11, T.Sub, Medium, {
+		Position = UDim2.fromOffset(14, 65),
+		Size = UDim2.new(1, -240, 0, 18),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	local heroPlay = new("TextButton", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -14, 0.5, -14),
+		Size = UDim2.fromOffset(142, 34),
+		BackgroundColor3 = T.Accent,
+		Font = Black,
+		TextSize = 12,
+		TextColor3 = T.Card,
+		Text = isScriptRunning(matchedGame.shutdownKey) and "RELOAD SCRIPT" or "PLAY NOW",
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+		Parent = HeroCard,
+	}, { corner(10) })
+	local heroCopy = new("TextButton", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -14, 0.5, 24),
+		Size = UDim2.fromOffset(142, 24),
+		BackgroundColor3 = T.Dark,
+		BackgroundTransparency = 0.12,
+		Font = Bold,
+		TextSize = 10,
+		TextColor3 = T.Accent2,
+		Text = "Copy 1-Line Script",
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+		Parent = HeroCard,
+	}, { corner(8), stroke(T.Accent2, 1, 0.55) })
+	local heroBusy = false
+	heroPlay.MouseButton1Click:Connect(function()
+		if heroBusy then return end
+		heroBusy = true
+		Win.Ripple(heroPlay)
+		heroPlay.Text = "LAUNCHING..."
+		task.spawn(function()
+			local ok = runFileAsync(matchedGame.loaders, matchedGame.name, function(e)
+				heroBusy = false
+				heroPlay.Text = "PLAY NOW"
+				Win.Notify("Launch Error", e, T.Rose)
+			end, function(st) heroPlay.Text = st end)
+			if ok then
+				Win.Notify("Launching", matchedGame.name .. " started!", T.Mint)
+				task.delay(0.35, function() Win.Destroy(false) end)
+			else
+				heroBusy = false
+			end
+		end)
+	end)
+	heroCopy.MouseButton1Click:Connect(function()
+		Win.Ripple(heroCopy)
+		if copyToClipboard(makeLoadstringForId(matchedGame.id)) then
+			Win.Notify("Copied!", matchedGame.name .. " loadstring copied to clipboard!", T.Mint)
+		end
+	end)
+	Win.OnThemeChanged(function()
+		hShade.BackgroundColor3 = T.Card
+		heroPlay.BackgroundColor3 = T.Accent
+		heroPlay.TextColor3 = T.Card
+		heroCopy.BackgroundColor3 = T.Dark
+		heroCopy.TextColor3 = T.Accent2
+	end)
+else
+	mkLabel(HeroCard, "UNIVERSAL TACTICAL READY  |  " .. currentGameName, 14, T.Text, Black, {
+		Position = UDim2.fromOffset(14, 14),
+		Size = UDim2.new(1, -210, 0, 22),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	mkLabel(HeroCard, "No dedicated script for this map yet — use ESP Universal or browse 22 maps below!", 11, T.Sub, Medium, {
+		Position = UDim2.fromOffset(14, 40),
+		Size = UDim2.new(1, -210, 0, 18),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	local heroEsp = new("TextButton", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -14, 0.5, 0),
+		Size = UDim2.fromOffset(168, 34),
+		BackgroundColor3 = T.Accent,
+		Font = Black,
+		TextSize = 11,
+		TextColor3 = T.Card,
+		Text = "LAUNCH ESP UNIVERSAL",
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+		Parent = HeroCard,
+	}, { corner(10) })
+	heroEsp.MouseButton1Click:Connect(function() Win.Ripple(heroEsp); toggleESPNow() end)
+end
+
 -- Kuromi Velvet Live Search Bar
 local SearchRow = new("Frame", {
-	LayoutOrder = 2,
+	LayoutOrder = 3,
 	Size = UDim2.new(1, 0, 0, 38),
 	BackgroundColor3 = T.Card,
 	BorderSizePixel = 0,
@@ -669,6 +1120,63 @@ SearchBox.FocusLost:Connect(function()
 	tween(SearchStroke, 0.18, { Color = T.Accent, Transparency = 0.65 })
 end)
 
+-- Category Filter Pills Row (ALL | Favs | Thai | Anime | Action | Sim)
+local activeCat = "all"
+local CatRow = new("Frame", {
+	LayoutOrder = 4,
+	Size = UDim2.new(1, 0, 0, 28),
+	BackgroundTransparency = 1,
+	Parent = MainScroll,
+}, {
+	new("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		Padding = UDim.new(0, 6),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}),
+})
+local catBtns = {}
+local CAT_SPECS = {
+	{ id = "all",    lbl = "All (" .. tostring(#GAMES) .. ")", w = 72 },
+	{ id = "fav",    lbl = "★ Favorites",                      w = 92 },
+	{ id = "thai",   lbl = "Thai Maps",                        w = 82 },
+	{ id = "anime",  lbl = "Anime / Stand",                    w = 104 },
+	{ id = "action", lbl = "FPS / Action",                     w = 96 },
+	{ id = "sim",    lbl = "Sim / Party",                      w = 88 },
+}
+local applySearchFilter -- forward decl
+local function syncCatPills()
+	for _, cp in ipairs(catBtns) do
+		local on = (activeCat == cp.id)
+		cp.btn.BackgroundColor3 = on and T.Accent or T.Card
+		cp.btn.TextColor3 = on and T.Card or T.Sub
+		cp.stroke.Color = on and T.Accent2 or T.Accent
+		cp.stroke.Transparency = on and 0.15 or 0.72
+	end
+end
+for idx, sp in ipairs(CAT_SPECS) do
+	local cb = new("TextButton", {
+		LayoutOrder = idx,
+		Size = UDim2.fromOffset(sp.w, 26),
+		BackgroundColor3 = T.Card,
+		BorderSizePixel = 0,
+		Font = Bold,
+		TextSize = 10,
+		TextColor3 = T.Sub,
+		Text = sp.lbl,
+		AutoButtonColor = false,
+		Parent = CatRow,
+	}, { corner(8) })
+	local cs = stroke(T.Accent, 1, 0.72)
+	cs.Parent = cb
+	cb.MouseButton1Click:Connect(function()
+		activeCat = sp.id
+		syncCatPills()
+		if applySearchFilter then applySearchFilter() end
+	end)
+	table.insert(catBtns, { id = sp.id, btn = cb, stroke = cs })
+end
+syncCatPills()
+
 local GamesSecLbl = mkLabel(
 	MainScroll,
 	anyMatched and ("SUPPORTED MAP DETECTED  |  " .. tostring(#GAMES) .. " MAPS READY")
@@ -677,34 +1185,36 @@ local GamesSecLbl = mkLabel(
 	T.Accent,
 	Black,
 	{
-		LayoutOrder = 3,
+		LayoutOrder = 5,
 		Size = UDim2.new(1, 0, 0, 14),
 	}
 )
 Win.OnThemeChanged(function()
 	MainScroll.ScrollBarImageColor3 = T.Accent
 	WelcomeAvatar.BackgroundColor3 = T.Card
-	if WelcomeAvatarStroke then
-		WelcomeAvatarStroke.Color = T.Accent2
-	end
+	if WelcomeAvatarStroke then WelcomeAvatarStroke.Color = T.Accent2 end
+	HeroCard.BackgroundColor3 = T.Card
+	HeroStroke.Color = matchedGame and T.Accent2 or T.Accent
 	SearchRow.BackgroundColor3 = T.Card
 	SearchStroke.Color = T.Accent
 	ClearSearchBtn.BackgroundColor3 = T.Dark
 	SearchCountPill.BackgroundColor3 = T.Dark
 	SearchCountPill.TextColor3 = T.Accent2
 	GamesSecLbl.TextColor3 = T.Accent
+	syncCatPills()
+	syncQuickPills()
 end)
 
 -- 2-Column Visual Game Cards Grid
 local cardsHolder = new("Frame", {
-	LayoutOrder = 4,
+	LayoutOrder = 6,
 	Size = UDim2.new(1, 0, 0, 0),
 	AutomaticSize = Enum.AutomaticSize.Y,
 	BackgroundTransparency = 1,
 	Parent = MainScroll,
 }, {
 	new("UIGridLayout", {
-		CellSize = UDim2.new(0.5, -7, 0, 134),
+		CellSize = UDim2.new(0.5, -7, 0, 138),
 		CellPadding = UDim2.fromOffset(12, 12),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}),
@@ -712,12 +1222,12 @@ local cardsHolder = new("Frame", {
 
 local EmptySearchLbl = mkLabel(
 	MainScroll,
-	"No matching maps found. Clear search to view all " .. tostring(#GAMES) .. " games.",
+	"No matching maps found. Clear search or switch category to view all " .. tostring(#GAMES) .. " games.",
 	12,
 	T.Dim,
 	Medium,
 	{
-		LayoutOrder = 5,
+		LayoutOrder = 7,
 		Size = UDim2.new(1, 0, 0, 32),
 		Visible = false,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -743,11 +1253,11 @@ for idx, entry in ipairs(sortedGames) do
 	cStroke.Parent = card
 	table.insert(staggerCards, card)
 
-	local kwParts = { string.lower(g.name), string.lower(g.subtitle), string.lower(g.id) }
+	local kwParts = { string.lower(g.name), string.lower(g.subtitle), string.lower(g.id), tostring(g.cat or "") }
 	for _, kw in ipairs(g.keywords) do
 		table.insert(kwParts, string.lower(kw))
 	end
-	table.insert(cardEntries, { card = card, hay = table.concat(kwParts, " ") })
+	table.insert(cardEntries, { card = card, g = g, hay = table.concat(kwParts, " ") })
 
 	-- Real Roblox Place Thumbnail
 	local thumb = new("ImageLabel", {
@@ -792,6 +1302,31 @@ for idx, entry in ipairs(sortedGames) do
 		Parent = card,
 	}, { corner(10) })
 
+	-- Top-Right Star Favorite Button (Persisted in KoYoX/hub_cfg.json!)
+	local favBtn = new("TextButton", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -10, 0, 8),
+		Size = UDim2.fromOffset(24, 24),
+		BackgroundColor3 = T.Dark,
+		BackgroundTransparency = 0.22,
+		Font = Black,
+		TextSize = 13,
+		TextColor3 = HUB_CFG.Favs[g.id] and T.Yellow or T.Dim,
+		Text = HUB_CFG.Favs[g.id] and "★" or "☆",
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+		Parent = card,
+	}, { corner(8) })
+	favBtn.MouseButton1Click:Connect(function()
+		local nextV = not (HUB_CFG.Favs[g.id] == true)
+		HUB_CFG.Favs[g.id] = nextV and true or nil
+		saveHubCfg()
+		favBtn.Text = nextV and "★" or "☆"
+		favBtn.TextColor3 = nextV and T.Yellow or T.Dim
+		Win.Notify("Favorites", nextV and ("Pinned " .. g.name .. " to Favorites!") or ("Removed " .. g.name .. " from Favorites"), nextV and T.Yellow or T.Sub)
+		if activeCat == "fav" and applySearchFilter then applySearchFilter() end
+	end)
+
 	mkLabel(card, g.name, 14, matched and T.Text or T.Sub, Black, {
 		Position = UDim2.fromOffset(12, 54),
 		Size = UDim2.new(1, -24, 0, 20),
@@ -803,19 +1338,99 @@ for idx, entry in ipairs(sortedGames) do
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 
+	local hasJoin = (not matched) and (not running)
+	local rightPad = running and 106 or (hasJoin and 110 or 58)
 	local btn = new("TextButton", {
 		Position = UDim2.new(0, 12, 1, -36),
-		Size = UDim2.new(1, -24, 0, 26),
+		Size = UDim2.new(1, -(12 + rightPad), 0, 26),
 		BackgroundColor3 = matched and T.Accent or T.Side,
 		BackgroundTransparency = matched and 0.08 or 0.15,
 		Font = Bold,
 		TextSize = 11,
 		TextColor3 = matched and T.Card or T.Text,
-		Text = running and ("Reload " .. g.name) or ("Launch " .. g.name),
+		Text = running and "Reload" or (hasJoin and "Launch" or ("Launch " .. g.name)),
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		AutoButtonColor = false,
 		BorderSizePixel = 0,
 		Parent = card,
 	}, { corner(8) })
+
+	if hasJoin then
+		local joinBtn = new("TextButton", {
+			AnchorPoint = Vector2.new(1, 1),
+			Position = UDim2.new(1, -58, 1, -10),
+			Size = UDim2.fromOffset(48, 26),
+			BackgroundColor3 = T.Mint,
+			BackgroundTransparency = 0.14,
+			Font = Black,
+			TextSize = 10,
+			TextColor3 = T.Card,
+			Text = "Join",
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			Parent = card,
+		}, { corner(8) })
+		joinBtn.MouseButton1Click:Connect(function()
+			Win.Ripple(joinBtn)
+			joinBtn.Text = "..."
+			warpToGame(g)
+			task.delay(3, function()
+				if joinBtn and joinBtn.Parent then joinBtn.Text = "Join" end
+			end)
+		end)
+	end
+
+	local copyCardBtn = new("TextButton", {
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -12, 1, -10),
+		Size = UDim2.fromOffset(42, 26),
+		BackgroundColor3 = T.Dark,
+		BackgroundTransparency = 0.12,
+		Font = Bold,
+		TextSize = 10,
+		TextColor3 = T.Accent2,
+		Text = "Copy",
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+		Parent = card,
+	}, { corner(8), stroke(T.Accent, 1, 0.65) })
+	copyCardBtn.MouseButton1Click:Connect(function()
+		Win.Ripple(copyCardBtn)
+		if copyToClipboard(makeLoadstringForId(g.id)) then
+			Win.Notify("Copied Script", g.name .. " 1-line loadstring copied!", T.Mint)
+		else
+			Win.Notify("Clipboard", "Executor does not support setclipboard", T.Yellow)
+		end
+	end)
+
+	if running then
+		local stopBtn = new("TextButton", {
+			AnchorPoint = Vector2.new(1, 1),
+			Position = UDim2.new(1, -58, 1, -10),
+			Size = UDim2.fromOffset(42, 26),
+			BackgroundColor3 = T.Rose,
+			BackgroundTransparency = 0.15,
+			Font = Bold,
+			TextSize = 10,
+			TextColor3 = T.Card,
+			Text = "Stop",
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			Parent = card,
+		}, { corner(8) })
+		stopBtn.MouseButton1Click:Connect(function()
+			if env and type(env[g.shutdownKey]) == "function" then
+				pcall(env[g.shutdownKey])
+				env[g.shutdownKey] = nil
+			end
+			stopBtn.Visible = false
+			badgeLbl.Text = matched and "CURRENT MAP" or "OTHER MAP"
+			badgeLbl.BackgroundColor3 = matched and T.Accent2 or T.Dark
+			btn.Text = "Launch " .. g.name
+			btn.Size = UDim2.new(1, -70, 0, 26)
+			Win.Notify("Unloaded", g.name .. " stopped cleanly", T.Sub)
+		end)
+	end
 
 	card.MouseEnter:Connect(function()
 		tween(cScale, 0.24, { Scale = 1.02 }, Enum.EasingStyle.Back)
@@ -873,13 +1488,17 @@ for idx, entry in ipairs(sortedGames) do
 	end)
 end
 
-local function applySearchFilter()
+applySearchFilter = function()
 	local trimmed = (string.gsub(SearchBox.Text or "", "^%s*(.-)%s*$", "%1"))
 	local q = string.lower(trimmed)
 	ClearSearchBtn.Visible = (#q > 0)
 	local shown = 0
 	for _, ce in ipairs(cardEntries) do
-		local vis = (#q == 0) or (string.find(ce.hay, q, 1, true) ~= nil)
+		local catOk = (activeCat == "all")
+			or (activeCat == "fav" and HUB_CFG.Favs[ce.g.id] == true)
+			or (ce.g.cat == activeCat)
+		local qOk = (#q == 0) or (string.find(ce.hay, q, 1, true) ~= nil)
+		local vis = catOk and qOk
 		ce.card.Visible = vis
 		if vis then
 			shown = shown + 1
@@ -896,7 +1515,7 @@ end)
 
 -- Quick Session Info Cards under the Games Grid (Auto-flows cleanly below Search!)
 local InfoRow = new("Frame", {
-	LayoutOrder = 6,
+	LayoutOrder = 8,
 	Size = UDim2.new(1, 0, 0, 112),
 	BackgroundTransparency = 1,
 	Parent = MainScroll,
@@ -915,7 +1534,7 @@ local NetScroll = new("ScrollingFrame", {
 	BorderSizePixel = 0,
 	ScrollBarThickness = 4,
 	ScrollBarImageColor3 = T.Accent,
-	CanvasSize = UDim2.fromOffset(0, 496),
+	CanvasSize = UDim2.fromOffset(0, 548),
 	Parent = TabNet.Frame,
 }, {
 	new("UIPadding", {
@@ -1002,21 +1621,48 @@ local copyIdBtn = new("TextButton", {
 local copyIdStroke = copyIdBtn:FindFirstChildOfClass("UIStroke")
 copyIdBtn.MouseButton1Click:Connect(function()
 	Win.Ripple(copyIdBtn)
-	local clip = (env and (env.setclipboard or env.toclipboard)) or setclipboard or toclipboard
-	if type(clip) == "function" then
-		pcall(
-			clip,
-			string.format(
-				"Game: %s | PlaceId: %d | GameId: %d | JobId: %s",
-				currentGameName,
-				game.PlaceId,
-				game.GameId,
-				tostring(game.JobId)
-			)
-		)
+	if copyToClipboard(string.format("Game: %s | PlaceId: %d | GameId: %d | JobId: %s", currentGameName, game.PlaceId, game.GameId, tostring(game.JobId))) then
 		Win.Notify("Copied!", "PlaceId & JobId copied to clipboard", T.Mint)
 	else
 		Win.Notify("Clipboard", "Executor missing setclipboard", T.Rose)
+	end
+end)
+
+local hopLowBtn = new("TextButton", {
+	Position = UDim2.new(0, 0, 0, 464),
+	Size = UDim2.new(0.5, -6, 0, 40),
+	BackgroundColor3 = T.Card,
+	Font = Bold,
+	TextSize = 12,
+	TextColor3 = T.Mint,
+	Text = "Server Hop (Low Players)",
+	AutoButtonColor = false,
+	Parent = NetScroll,
+}, { corner(10), stroke(T.Mint, 1, 0.55) })
+hopLowBtn.MouseButton1Click:Connect(function()
+	Win.Ripple(hopLowBtn)
+	doServerHop(false)
+end)
+
+local copyJoinBtn = new("TextButton", {
+	Position = UDim2.new(0.5, 6, 0, 464),
+	Size = UDim2.new(0.5, -6, 0, 40),
+	BackgroundColor3 = T.Card,
+	Font = Bold,
+	TextSize = 12,
+	TextColor3 = T.Accent2,
+	Text = "Copy Direct Server Join Code",
+	AutoButtonColor = false,
+	Parent = NetScroll,
+}, { corner(10), stroke(T.Accent2, 1, 0.55) })
+copyJoinBtn.MouseButton1Click:Connect(function()
+	Win.Ripple(copyJoinBtn)
+	local joinLua = string.format(
+		'game:GetService("TeleportService"):TeleportToPlaceInstance(%d, "%s")',
+		game.PlaceId, tostring(game.JobId)
+	)
+	if copyToClipboard(joinLua) then
+		Win.Notify("Copied Join Code", "Share with friends to join this exact server!", T.Mint)
 	end
 end)
 
@@ -1031,6 +1677,8 @@ Win.OnThemeChanged(function()
 		rejoinStroke.Color = T.Accent
 	end
 	copyIdBtn.BackgroundColor3 = T.Card
+	hopLowBtn.BackgroundColor3 = T.Card
+	copyJoinBtn.BackgroundColor3 = T.Card
 	if copyIdStroke then
 		copyIdStroke.Color = T.Accent2
 	end
@@ -1042,31 +1690,32 @@ end)
 TabTools:Section("UNIVERSAL TOOLS (WORKS ON ALL MAPS)")
 
 TabTools:Button("Launch / Unload KoYoX ESP Universal v4.0  [End]", "eye", function()
-	if isScriptRunning("__KOYOX_ESP_SHUTDOWN") then
-		pcall(env.__KOYOX_ESP_SHUTDOWN)
-		env.__KOYOX_ESP_SHUTDOWN = nil
-		Win.Notify("ESP Universal", "Unloaded cleanly", T.Sub)
-	else
-		task.spawn(function()
-			local ok = runFileAsync(
-				{ "KoYoX/Extras/ESP_Universal.lua", "Extras/ESP_Universal.lua" },
-				"ESP Universal",
-				function(e)
-					Win.Notify("ESP Error", e, T.Rose)
-				end,
-				function(st)
-					Win.Notify("ESP Universal", st, T.Accent2)
-				end
-			)
-			if ok then
-				Win.Notify("ESP Universal", "Started! Press [End] to hide silently", T.Mint)
-				task.delay(0.3, function()
-					Win.SetVisible(false)
-				end)
-			end
-		end)
-	end
+	toggleESPNow()
 end, T.Accent)
+
+TabTools:Button("Copy KoYoX Hub Loadstring (Share With Friends)", "code", function()
+	if copyToClipboard(makeLoadstringForId("HUB")) then
+		Win.Notify("Copied Hub Link", "loadstring(game:HttpGet(...Load.lua))() copied!", T.Mint)
+	end
+end, T.Accent2)
+
+TabTools:Section("LAUNCHER AUTOMATION & PERFORMANCE")
+TabTools:Toggle("Auto-Launch Detected Map on Hub Open", HUB_CFG.AutoLaunch, function(v)
+	HUB_CFG.AutoLaunch = v
+	saveHubCfg()
+	Win.Notify("Auto-Launch", v and "Will auto-launch matched maps when Hub opens!" or "Manual launch mode restored", v and T.Mint or T.Sub)
+end)
+TabTools:Toggle("Built-in Anti-AFK Shield (Prevent 20m Kick)", HUB_CFG.AntiAFK, function(v)
+	HUB_CFG.AntiAFK = v
+	saveHubCfg()
+	syncQuickPills()
+end)
+TabTools:Slider("FPS Cap (0 = Default)", 0, 240, HUB_CFG.FPSCap or 0, " FPS", function(v)
+	HUB_CFG.FPSCap = v
+	saveHubCfg()
+	local capFn = (env and env.setfpscap) or setfpscap
+	if type(capFn) == "function" and v >= 30 then pcall(capFn, v) end
+end)
 
 TabTools:Section("APPEARANCE & CUTE VELVET THEMES")
 
@@ -1296,3 +1945,19 @@ end)
 
 -- Launch with Smooth Splash & Staggered Game Cards!
 Win:Show(staggerCards)
+
+-- Optional Power-User Auto-Launch when matched map detected!
+if HUB_CFG.AutoLaunch and matchedGame and not isScriptRunning(matchedGame.shutdownKey) then
+	task.delay(1.1, function()
+		if not Win.IsAlive() then return end
+		Win.Notify("Auto-Launch", "Starting " .. matchedGame.name .. "...", T.Mint)
+		task.spawn(function()
+			local ok = runFileAsync(matchedGame.loaders, matchedGame.name, function(e)
+				Win.Notify("Auto-Launch Error", e, T.Rose)
+			end)
+			if ok then
+				task.delay(0.4, function() Win.Destroy(false) end)
+			end
+		end)
+	end)
+end

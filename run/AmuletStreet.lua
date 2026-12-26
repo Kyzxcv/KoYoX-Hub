@@ -21,7 +21,6 @@ end
 
 local FILES = {
     { key = "KoYoX_UI.lua", remote = "KoYoX_UI.lua" },
-    { key = "KoYoX_WindAdapter.lua", remote = "KoYoX_WindAdapter.lua" },
     { key = "AmuletStreet/loader.lua", remote = "games/AmuletStreet/loader.lua" },
     { key = "AmuletStreet/module.lua", remote = "games/AmuletStreet/module.lua" },
 }

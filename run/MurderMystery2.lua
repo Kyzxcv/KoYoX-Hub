@@ -21,7 +21,6 @@ end
 
 local FILES = {
     { key = "KoYoX_UI.lua", remote = "KoYoX_UI.lua" },
-    { key = "KoYoX_RvxAdapter.lua", remote = "KoYoX_RvxAdapter.lua" },
     { key = "MurderMystery2/loader.lua", remote = "games/MurderMystery2/loader.lua" },
     { key = "MurderMystery2/module.lua", remote = "games/MurderMystery2/module.lua" },
 }

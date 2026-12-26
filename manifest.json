@@ -22,9 +22,13 @@
                   "MurderMystery2",
                   "PrisonLife",
                   "BladeBall",
-                  "NightsInTheForest"
+                  "NightsInTheForest",
+                  "IllegalSoccer",
+                  "AnimePixelLegends",
+                  "Suwana",
+                  "RedKnifeDuel"
               ],
-    "version":  "v20261222-205943",
+    "version":  "v20261226-155621",
     "mode":  "pure-stream-v4",
     "repo":  "Kyzxcv/KoYoX-Hub"
 }
