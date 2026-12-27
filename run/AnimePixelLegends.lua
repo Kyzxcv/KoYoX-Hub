@@ -21,7 +21,9 @@ end
 
 local FILES = {
     { key = "KoYoX_UI.lua", remote = "KoYoX_UI.lua" },
+    { key = "AnimePixelLegends/config_lite.lua", remote = "games/AnimePixelLegends/config_lite.lua" },
     { key = "AnimePixelLegends/loader.lua", remote = "games/AnimePixelLegends/loader.lua" },
+    { key = "AnimePixelLegends/summon_only.lua", remote = "games/AnimePixelLegends/summon_only.lua" },
 }
 
 local bust = "?t=" .. tostring(os.time())
